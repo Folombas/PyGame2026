@@ -158,6 +158,93 @@ class Board:
         if not self.available_moves():
             self.winner = "Draw"
 
+    def reset(self):
+        self.grid = [[None] * 3 for _ in range(3)]
+        self.winner = self.win_line = None
+
+
+# --- ИИ ---
+def minimax(board, depth, alpha, beta, is_maximizing, ai_sym, player_sym):
+    if board.winner == ai_sym:
+        return 10 - depth
+    if board.winner == player_sym:
+        return depth - 10
+    if board.winner == "Draw":
+        return 0
+    if is_maximizing:
+        max_eval = -math.inf
+        for r, c in board.available_moves():
+            board.grid[r][c] = ai_sym
+            board.check_winner()
+            eval = minimax(board, depth + 1, alpha, beta, False, ai_sym, player_sym)
+            board.grid[r][c] = None
+            board.winner = None
+            board.win_line = None
+            max_eval = max(max_eval, eval)
+            alpha = max(alpha, eval)
+            if beta <= alpha:
+                break
+        return max_eval
+    else:
+        min_eval = math.inf
+        for r, c in board.available_moves():
+            board.grid[r][c] = player_sym
+            board.check_winner()
+            eval = minimax(board, depth + 1, alpha, beta, True, ai_sym, player_sym)
+            board.grid[r][c] = None
+            board.winner = None
+            board.win_line = None
+            min_eval = min(min_eval, eval)
+            beta = min(beta, eval)
+            if beta <= alpha:
+                break
+        return min_eval
+
+
+def get_ai_move(board, difficulty, ai_sym, player_sym):
+    moves = board.available_moves()
+    if not moves:
+        return None
+    if difficulty == "Легко":
+        return random.choice(moves)
+    elif difficulty == "Средне" and random.random() < 0.6:
+        return random.choice(moves)
+
+    best_score = -math.inf
+    best_move = moves[0]
+    for r, c in moves:
+        board.grid[r][c] = ai_sym
+        board.check_winner()
+        score = minimax(board, 0, -math.inf, math.inf, False, ai_sym, player_sym)
+        board.grid[r][c] = None
+        board.winner = None
+        board.win_line = None
+        if score > best_score:
+            best_score = score
+            best_move = (r, c)
+    return best_move
+
+
+def get_cell_from_pos(pos):
+    x, y = pos
+    if (GRID_OFFSET_X <= x < GRID_OFFSET_X + GRID_SIZE * CELL_SIZE and
+            GRID_OFFSET_Y <= y < GRID_OFFSET_Y + GRID_SIZE * CELL_SIZE):
+        return ((y - GRID_OFFSET_Y) // CELL_SIZE, (x - GRID_OFFSET_X) // CELL_SIZE)
+    return None
+
+
+def draw_button(surface, rect, text, font, bg_color=BUTTON_COLOR, hover_color=BUTTON_HOVER,
+                border_color=ACCENT_COLOR, text_color=TEXT_COLOR, border_radius=10, border_width=2):
+    mx, my = pygame.mouse.get_pos()
+    color = hover_color if rect.collidepoint(mx, my) else bg_color
+    pygame.draw.rect(surface, color, rect, border_radius=border_radius)
+    if border_width > 0 and border_color is not None:
+        pygame.draw.rect(surface, border_color, rect, border_width, border_radius=border_radius)
+    t_surf = font.render(text, True, text_color)
+    surface.blit(t_surf, (rect.centerx - t_surf.get_width() // 2,
+                          rect.centery - t_surf.get_height() // 2))
+
+
 class Game:
     def __init__(self):
         self.state = "MENU"
