@@ -1,3 +1,4 @@
+import os
 import pygame
 import sys
 import math
@@ -31,22 +32,23 @@ except pygame.error:
 screen = pygame.display.set_mode((WIDTH, HEIGHT))
 pygame.display.set_caption("Крестики-Нолики")
 clock = pygame.time.Clock()
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 # --- Загрузка ассетов ---
 try:
-    sprite_x = pygame.image.load("assets/sprites/x.png").convert_alpha()
-    sprite_o = pygame.image.load("assets/sprites/o.png").convert_alpha()
+    sprite_x = pygame.image.load(os.path.join(BASE_DIR, "assets", "sprites", "x.png")).convert_alpha()
+    sprite_o = pygame.image.load(os.path.join(BASE_DIR, "assets", "sprites", "o.png")).convert_alpha()
     sprite_x = pygame.transform.scale(sprite_x, (CELL_SIZE - 20, CELL_SIZE - 20))
     sprite_o = pygame.transform.scale(sprite_o, (CELL_SIZE - 20, CELL_SIZE - 20))
-except:
+except (pygame.error, FileNotFoundError, OSError):
     sprite_x = sprite_o = None
 
 # Шрифты
 try:
-    font_title = pygame.font.Font("assets/fonts/RussoOne.ttf", 44)
-    font_main = pygame.font.Font("assets/fonts/RussoOne.ttf", 24)
-    font_small = pygame.font.Font("assets/fonts/RussoOne.ttf", 18)
-except:
+    font_title = pygame.font.Font(os.path.join(BASE_DIR, "assets", "fonts", "RussoOne.ttf"), 44)
+    font_main = pygame.font.Font(os.path.join(BASE_DIR, "assets", "fonts", "RussoOne.ttf"), 24)
+    font_small = pygame.font.Font(os.path.join(BASE_DIR, "assets", "fonts", "RussoOne.ttf"), 18)
+except (pygame.error, FileNotFoundError, OSError):
     font_title = pygame.font.SysFont("dejavusans", 44, bold=True)
     font_main = pygame.font.SysFont("dejavusans", 24, bold=True)
     font_small = pygame.font.SysFont("dejavusans", 18)
@@ -55,7 +57,7 @@ except:
 snd_click = None
 if SOUND_AVAILABLE:
     try:
-        snd_click = pygame.mixer.Sound("assets/sounds/click.wav")
+        snd_click = pygame.mixer.Sound(os.path.join(BASE_DIR, "assets", "sounds", "click.wav"))
     except (pygame.error, FileNotFoundError, OSError):
         snd_click = None
 
