@@ -1,0 +1,7 @@
+
+# Local backups and Python artifacts
+*_backup/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
