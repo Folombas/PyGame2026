@@ -23,7 +23,11 @@ THINKING_COLOR = (255, 200, 50)
 ACCENT_COLOR = (0, 180, 255)
 
 pygame.init()
-pygame.mixer.init()
+try:
+    pygame.mixer.init()
+    SOUND_AVAILABLE = True
+except pygame.error:
+    SOUND_AVAILABLE = False
 screen = pygame.display.set_mode((WIDTH, HEIGHT))
 pygame.display.set_caption("Крестики-Нолики")
 clock = pygame.time.Clock()
@@ -48,12 +52,17 @@ except:
     font_small = pygame.font.SysFont("dejavusans", 18)
 
 # Звуки
-try:
-    snd_click = pygame.mixer.Sound("assets/sounds/click.wav")
-except:
-    snd_click = None
+snd_click = None
+if SOUND_AVAILABLE:
+    try:
+        snd_click = pygame.mixer.Sound("assets/sounds/click.wav")
+    except (pygame.error, FileNotFoundError, OSError):
+        snd_click = None
+
 
 def generate_tone(freq, duration, volume=0.1):
+    if not SOUND_AVAILABLE:
+        return None
     sample_rate = 44100
     n_samples = int(sample_rate * duration)
     buf = bytearray()
@@ -63,9 +72,10 @@ def generate_tone(freq, duration, volume=0.1):
         buf.extend(val.to_bytes(2, 'little', signed=True))
     return pygame.mixer.Sound(buffer=buf)
 
-snd_win = generate_tone(880, 0.3, 0.15)
-snd_lose = generate_tone(220, 0.4, 0.15)
-snd_draw = generate_tone(440, 0.2, 0.1)
+
+snd_win = generate_tone(880, 0.3, 0.15) if SOUND_AVAILABLE else None
+snd_lose = generate_tone(220, 0.4, 0.15) if SOUND_AVAILABLE else None
+snd_draw = generate_tone(440, 0.2, 0.1) if SOUND_AVAILABLE else None
 
 # --- Частицы ---
 class Particle:
