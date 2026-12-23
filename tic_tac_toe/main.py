@@ -44,11 +44,15 @@ except (pygame.error, FileNotFoundError, OSError):
     sprite_x = sprite_o = None
 
 # Шрифты
+font_path = os.path.join(BASE_DIR, "assets", "fonts", "RussoOne.ttf")
 try:
-    font_title = pygame.font.Font(os.path.join(BASE_DIR, "assets", "fonts", "RussoOne.ttf"), 44)
-    font_main = pygame.font.Font(os.path.join(BASE_DIR, "assets", "fonts", "RussoOne.ttf"), 24)
-    font_small = pygame.font.Font(os.path.join(BASE_DIR, "assets", "fonts", "RussoOne.ttf"), 18)
-except (pygame.error, FileNotFoundError, OSError):
+    if os.path.exists(font_path) and os.path.getsize(font_path) > 0:
+        font_title = pygame.font.Font(font_path, 44)
+        font_main = pygame.font.Font(font_path, 24)
+        font_small = pygame.font.Font(font_path, 18)
+    else:
+        raise ValueError("Font file is empty or missing")
+except (pygame.error, FileNotFoundError, OSError, ValueError):
     font_title = pygame.font.SysFont("dejavusans", 44, bold=True)
     font_main = pygame.font.SysFont("dejavusans", 24, bold=True)
     font_small = pygame.font.SysFont("dejavusans", 18)
