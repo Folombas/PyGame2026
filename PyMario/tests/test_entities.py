@@ -1,0 +1,465 @@
+"""Tests for the player controller, enemies and collectible items."""
+
+from __future__ import annotations
+
+import unittest
+
+import pygame
+
+from config import (
+    COYOTE_TIME,
+    HOPPER_JUMP_INTERVAL,
+    INVULNERABILITY_TIME,
+    MUSHROOM_EMERGE_TIME,
+    MUSHROOM_SPEED,
+    PLAYER_BIG_SIZE,
+    PLAYER_JUMP_SPEED,
+    PLAYER_MAX_SPEED,
+    PLAYER_SMALL_SIZE,
+    SQUASH_TIME,
+    STOMP_BOUNCE_HELD_SPEED,
+    STOMP_BOUNCE_SPEED,
+    TILE_SIZE,
+)
+from src.entities.enemies import Goomba, Hopper, make_enemy
+from src.entities.items import (
+    Coin,
+    Debris,
+    Mushroom,
+    PoppingCoin,
+    spawn_brick_debris,
+)
+from src.entities.player import Player, PlayerInput
+from src.world.tilemap import TileMap
+from tests.helpers import flat_rows, flat_tilemap
+
+
+class PlayerTests(unittest.TestCase):
+    """Movement, jump feel, power states and tile interactions."""
+
+    def setUp(self) -> None:
+        self.tilemap = flat_tilemap(width=20, height=7)
+        self.floor_top = (7 - 2) * TILE_SIZE
+        self.stand_y = float(self.floor_top - PLAYER_SMALL_SIZE[1])
+
+    def _measure_jump(self, hold_jump: bool) -> float:
+        player = Player(72.0, self.stand_y)
+        player.on_ground = True
+        start_y = player.y
+        min_y = start_y
+        dt = 1.0 / 120.0
+        player.update(
+            dt, PlayerInput(jump_pressed=True, jump_held=True), self.tilemap
+        )
+        min_y = min(min_y, player.y)
+        landed = False
+        for frame in range(1, 240):
+            player.update(dt, PlayerInput(jump_held=hold_jump), self.tilemap)
+            min_y = min(min_y, player.y)
+            if player.on_ground and frame > 2:
+                landed = True
+                break
+        self.assertTrue(landed)
+        self.assertAlmostEqual(player.y, start_y)
+        self.assertEqual(player.vy, 0.0)
+        return start_y - min_y
+
+    def test_player_starts_small(self) -> None:
+        player = Player(10.0, 20.0)
+        self.assertEqual((player.width, player.height), PLAYER_SMALL_SIZE)
+        self.assertFalse(player.is_big)
+        self.assertEqual(player.power_state, "small")
+        self.assertEqual(player.facing, 1)
+        self.assertTrue(player.alive)
+
+    def test_walking_reaches_max_speed_and_friction_stops(self) -> None:
+        player = Player(72.0, self.stand_y)
+        player.on_ground = True
+        dt = 1.0 / 120.0
+        for _ in range(30):
+            player.update(dt, PlayerInput(right=True), self.tilemap)
+        self.assertAlmostEqual(player.vx, PLAYER_MAX_SPEED)
+        self.assertEqual(player.facing, 1)
+        self.assertTrue(player.on_ground)
+        self.assertAlmostEqual(player.y, self.stand_y)
+        self.assertGreater(player.x, 110.0)
+        x_after_run = player.x
+        for _ in range(30):
+            player.update(dt, PlayerInput(), self.tilemap)
+        self.assertEqual(player.vx, 0.0)
+        self.assertTrue(player.on_ground)
+        self.assertGreater(player.x, x_after_run)
+        for _ in range(15):
+            player.update(dt, PlayerInput(left=True), self.tilemap)
+        self.assertLess(player.vx, 0.0)
+        self.assertEqual(player.facing, -1)
+
+    def test_full_jump_is_much_higher_than_released_jump(self) -> None:
+        full_height = self._measure_jump(hold_jump=True)
+        short_height = self._measure_jump(hold_jump=False)
+        self.assertGreater(full_height, 120.0)
+        self.assertLess(short_height, 60.0)
+        self.assertGreater(full_height, short_height * 2.0)
+
+    def test_jump_cut_clips_upward_velocity_on_release(self) -> None:
+        player = Player(72.0, self.stand_y)
+        player.on_ground = True
+        dt = 1.0 / 120.0
+        player.update(
+            dt, PlayerInput(jump_pressed=True, jump_held=True), self.tilemap
+        )
+        self.assertEqual(player.vy, PLAYER_JUMP_SPEED)
+        player.update(dt, PlayerInput(jump_held=False), self.tilemap)
+        expected_cut = PLAYER_JUMP_SPEED * 0.42
+        self.assertAlmostEqual(player.vy, expected_cut, places=6)
+
+    def test_coyote_time_allows_late_jump_but_expires(self) -> None:
+        player = Player(72.0, self.stand_y)
+        player.on_ground = True
+        player.update(1 / 120, PlayerInput(), self.tilemap)
+        self.assertAlmostEqual(player.coyote_timer, COYOTE_TIME)
+
+        player.y = self.stand_y - 120.0
+        player.on_ground = False
+        player.coyote_timer = 0.08
+        player.vy = 0.0
+        player.update(
+            1 / 120,
+            PlayerInput(jump_pressed=True, jump_held=True),
+            self.tilemap,
+        )
+        self.assertLess(player.vy, -700.0)
+        self.assertLess(player.y, self.stand_y - 120.0)
+
+        late = Player(72.0, self.stand_y - 120.0)
+        late.on_ground = False
+        late.coyote_timer = 0.02
+        late.vy = 0.0
+        for _ in range(6):
+            late.update(1 / 60, PlayerInput(), self.tilemap)
+        self.assertEqual(late.coyote_timer, 0.0)
+        self.assertFalse(late.on_ground)
+        late.update(
+            1 / 60, PlayerInput(jump_pressed=True, jump_held=True), self.tilemap
+        )
+        self.assertGreater(late.jump_buffer_timer, 0.0)
+        self.assertGreater(late.vy, 0.0)
+
+    def test_jump_buffer_triggers_jump_on_landing(self) -> None:
+        player = Player(72.0, self.stand_y - 8.0)
+        player.on_ground = False
+        player.coyote_timer = 0.0
+        player.vy = 250.0
+        dt = 1.0 / 60.0
+        player.update(
+            dt, PlayerInput(jump_pressed=True, jump_held=True), self.tilemap
+        )
+        jumped = player.vy < -700.0
+        for _ in range(10):
+            if jumped:
+                break
+            player.update(dt, PlayerInput(jump_held=True), self.tilemap)
+            jumped = player.vy < -700.0
+        self.assertTrue(jumped)
+        self.assertEqual(player.jump_buffer_timer, 0.0)
+
+    def test_expired_jump_buffer_does_not_jump_on_landing(self) -> None:
+        player = Player(72.0, self.stand_y - 200.0)
+        player.on_ground = False
+        player.coyote_timer = 0.0
+        player.vy = 0.0
+        dt = 1.0 / 120.0
+        player.update(
+            dt, PlayerInput(jump_pressed=True, jump_held=True), self.tilemap
+        )
+        landed = False
+        for _ in range(360):
+            player.update(dt, PlayerInput(jump_held=True), self.tilemap)
+            if player.on_ground:
+                landed = True
+                break
+        self.assertTrue(landed)
+        self.assertEqual(player.vy, 0.0)
+        self.assertEqual(player.jump_buffer_timer, 0.0)
+        self.assertAlmostEqual(player.y, self.stand_y)
+
+    def test_grow_shrink_damage_and_invulnerability(self) -> None:
+        player = Player(100.0, 100.0)
+        self.assertTrue(player.grow())
+        self.assertFalse(player.grow())
+        self.assertTrue(player.is_big)
+        self.assertEqual(player.power_state, "big")
+        self.assertEqual((player.width, player.height), PLAYER_BIG_SIZE)
+        self.assertAlmostEqual(player.bottom, 132.0)
+        self.assertAlmostEqual(player.centerx, 112.0)
+
+        player.invulnerable_timer = 0.0
+        self.assertEqual(player.take_damage(), "shrink")
+        self.assertFalse(player.is_big)
+        self.assertEqual(player.power_state, "small")
+        self.assertEqual((player.width, player.height), PLAYER_SMALL_SIZE)
+        self.assertAlmostEqual(player.bottom, 132.0)
+        self.assertAlmostEqual(player.centerx, 112.0)
+        self.assertAlmostEqual(player.invulnerable_timer, INVULNERABILITY_TIME)
+        self.assertTrue(player.alive)
+        self.assertEqual(player.take_damage(), "ignored")
+        self.assertTrue(player.alive)
+
+        player.invulnerable_timer = 0.0
+        self.assertEqual(player.take_damage(), "dead")
+        self.assertFalse(player.alive)
+        self.assertEqual(player.take_damage(), "ignored")
+
+        small = Player(0.0, 0.0)
+        self.assertFalse(small.shrink())
+        self.assertFalse(small.is_big)
+
+        invulnerable = Player(72.0, self.stand_y, invulnerable=0.5)
+        invulnerable.on_ground = True
+        invulnerable.update(0.2, PlayerInput(), self.tilemap)
+        self.assertAlmostEqual(invulnerable.invulnerable_timer, 0.3)
+
+    def test_stomp_bounce_respects_held_jump(self) -> None:
+        player = Player(72.0, self.stand_y)
+        player.coyote_timer = 0.5
+        player.bounce(held_jump=False)
+        self.assertEqual(player.vy, STOMP_BOUNCE_SPEED)
+        self.assertFalse(player.on_ground)
+        self.assertEqual(player.coyote_timer, 0.0)
+        player.bounce(held_jump=True)
+        self.assertEqual(player.vy, STOMP_BOUNCE_HELD_SPEED)
+
+    def test_head_bump_reports_hit_block_tile(self) -> None:
+        tilemap = TileMap(flat_rows(blocks={(3, 3): "?"}))
+        start_x = 3 * TILE_SIZE + (TILE_SIZE - PLAYER_SMALL_SIZE[0]) / 2.0
+        player = Player(start_x, self.stand_y)
+        player.on_ground = True
+        for frame in range(30):
+            player.update(
+                1 / 120,
+                PlayerInput(jump_pressed=(frame == 0), jump_held=True),
+                tilemap,
+            )
+            if player.head_bumps:
+                break
+        self.assertTrue(player.head_bumps)
+        hits = [(hit.tx, hit.ty, hit.char) for hit in player.head_bumps]
+        self.assertIn((3, 3, "?"), hits)
+        self.assertEqual(player.y, 3 * TILE_SIZE + TILE_SIZE)
+        self.assertEqual(player.vy, 0.0)
+
+
+class EnemyTests(unittest.TestCase):
+    """Enemy factories, patrols, hopping and stomp removal."""
+
+    def setUp(self) -> None:
+        self.tilemap = flat_tilemap(width=20, height=7)
+        self.floor_top = (7 - 2) * TILE_SIZE
+
+    def test_make_enemy_positions_enemies_on_tile_bottom(self) -> None:
+        goomba = make_enemy("goomba", 4, 5, TILE_SIZE)
+        self.assertIsInstance(goomba, Goomba)
+        self.assertAlmostEqual(goomba.x, 4 * TILE_SIZE + (TILE_SIZE - Goomba.WIDTH) / 2.0)
+        self.assertAlmostEqual(goomba.bottom, 6 * TILE_SIZE)
+        hopper = make_enemy("hopper", 2, 3, 20)
+        self.assertIsInstance(hopper, Hopper)
+        self.assertAlmostEqual(hopper.x, 2 * 20 + (20 - Hopper.WIDTH) / 2.0)
+        self.assertAlmostEqual(hopper.bottom, 4 * 20)
+        with self.assertRaises(ValueError):
+            make_enemy("koopa", 0, 0)
+
+    def test_stomp_marks_enemy_squashed_and_removable(self) -> None:
+        goomba = Goomba(100.0, float(self.floor_top - Goomba.HEIGHT))
+        self.assertTrue(goomba.alive)
+        self.assertFalse(goomba.squashed)
+        self.assertTrue(goomba.stomp())
+        self.assertFalse(goomba.alive)
+        self.assertTrue(goomba.squashed)
+        self.assertEqual((goomba.vx, goomba.vy), (0.0, 0.0))
+        self.assertEqual(goomba.death_timer, SQUASH_TIME)
+        self.assertFalse(goomba.removable)
+        self.assertFalse(goomba.stomp())
+        goomba.update(SQUASH_TIME * 0.5, self.tilemap)
+        self.assertGreater(goomba.death_timer, 0.0)
+        self.assertFalse(goomba.removable)
+        frozen = (goomba.x, goomba.y)
+        goomba.update(SQUASH_TIME, self.tilemap)
+        self.assertEqual(goomba.death_timer, 0.0)
+        self.assertTrue(goomba.removable)
+        self.assertEqual((goomba.x, goomba.y), frozen)
+
+        hopper = Hopper(100.0, float(self.floor_top - Hopper.HEIGHT))
+        self.assertTrue(hopper.stomp())
+        self.assertTrue(hopper.squashed)
+        hopper.update(SQUASH_TIME + 0.01, self.tilemap)
+        self.assertTrue(hopper.removable)
+
+    def test_goomba_turns_around_at_platform_ledge(self) -> None:
+        ledge_rows = (
+            "          ",
+            "          ",
+            "          ",
+            " S        ",
+            "  ####    ",
+            "  ####    ",
+        )
+        tilemap = TileMap(ledge_rows)
+        ledge_top = 4 * TILE_SIZE
+        goomba = Goomba(75.0, float(ledge_top - Goomba.HEIGHT))
+        self.assertEqual(goomba.direction, -1)
+        goomba.update(0.1, tilemap)
+        self.assertTrue(goomba.on_ground)
+        self.assertAlmostEqual(goomba.y, ledge_top - Goomba.HEIGHT)
+        self.assertAlmostEqual(goomba.x, 68.5)
+        self.assertEqual(goomba.direction, 1)
+
+    def test_goomba_turns_around_at_wall(self) -> None:
+        wall_rows = (
+            "          ",
+            "          ",
+            "      #   ",
+            " S    #   ",
+            "##########",
+            "##########",
+        )
+        tilemap = TileMap(wall_rows)
+        floor_top = 4 * TILE_SIZE
+        stand_y = float(floor_top - Goomba.HEIGHT)
+        goomba = Goomba(170.0, stand_y)
+        goomba.direction = 1
+        turned = False
+        for _ in range(45):
+            goomba.update(1 / 60, tilemap)
+            if goomba.direction == -1:
+                turned = True
+                break
+        self.assertTrue(turned)
+        self.assertLessEqual(goomba.x, 6 * TILE_SIZE - Goomba.WIDTH + 1e-6)
+        self.assertAlmostEqual(goomba.y, stand_y)
+
+    def test_hopper_jumps_periodically_and_moves(self) -> None:
+        stand_y = float(self.floor_top - Hopper.HEIGHT)
+        hopper = Hopper(300.0, stand_y)
+        hopper.on_ground = True
+        self.assertAlmostEqual(hopper.jump_timer, HOPPER_JUMP_INTERVAL * 0.65)
+        min_y = hopper.y
+        saw_jump = False
+        for _ in range(140):
+            hopper.update(1 / 60, self.tilemap)
+            min_y = min(min_y, hopper.y)
+            if hopper.vy < 0.0:
+                saw_jump = True
+        self.assertTrue(saw_jump)
+        self.assertLess(min_y, stand_y - 20.0)
+        self.assertTrue(hopper.alive)
+        self.assertTrue(hopper.on_ground)
+        self.assertAlmostEqual(hopper.y, stand_y)
+        self.assertLess(hopper.x, 300.0)
+
+
+class ItemTests(unittest.TestCase):
+    """Coins, block coins, mushrooms and brick debris."""
+
+    def setUp(self) -> None:
+        self.tilemap = flat_tilemap(width=20, height=7)
+        self.floor_top = (7 - 2) * TILE_SIZE
+
+    def test_coin_is_centered_collected_once_and_animates(self) -> None:
+        coin = Coin.from_tile(2, 3)
+        self.assertEqual((coin.x, coin.y), (80.0, 113.0))
+        self.assertEqual((coin.width, coin.height), (20, 26))
+        self.assertTrue(coin.alive)
+        self.assertTrue(coin.collectible)
+        coin.update(0.25)
+        self.assertAlmostEqual(coin.anim_time, 0.25)
+        coin.update(0.0)
+        coin.update(-1.0)
+        self.assertAlmostEqual(coin.anim_time, 0.25)
+        self.assertFalse(coin.try_collect(pygame.Rect(0, 0, 10, 10)))
+        self.assertTrue(coin.alive)
+        self.assertTrue(coin.try_collect(pygame.Rect(80, 113, 20, 26)))
+        self.assertFalse(coin.alive)
+        self.assertFalse(coin.collectible)
+        self.assertFalse(coin.try_collect(pygame.Rect(80, 113, 20, 26)))
+
+    def test_popping_coin_rises_and_expires(self) -> None:
+        coin = PoppingCoin(2, 3)
+        self.assertEqual((coin.x, coin.y), (80.0, 82.0))
+        self.assertTrue(coin.alive)
+        start_y = coin.y
+        coin.update(0.1)
+        self.assertTrue(coin.alive)
+        self.assertLess(coin.y, start_y)
+        coin.update(0.5)
+        self.assertFalse(coin.alive)
+
+    def test_mushroom_emerges_walks_falls_and_collects(self) -> None:
+        mushroom = Mushroom.from_block(4, 3)
+        self.assertTrue(mushroom.emerging)
+        self.assertFalse(mushroom.collectible)
+        self.assertEqual(mushroom.start_y, 3 * TILE_SIZE)
+        self.assertEqual(mushroom.target_y, 3 * TILE_SIZE - Mushroom.HEIGHT)
+        self.assertEqual(mushroom.y, mushroom.start_y)
+        self.assertEqual(mushroom.vx, 0.0)
+        self.assertFalse(mushroom.try_collect(mushroom.rect))
+        self.assertTrue(mushroom.alive)
+
+        mushroom.update(MUSHROOM_EMERGE_TIME * 0.5, self.tilemap)
+        self.assertTrue(mushroom.emerging)
+        self.assertGreater(mushroom.y, mushroom.target_y)
+        self.assertLess(mushroom.y, mushroom.start_y)
+        mushroom.update(MUSHROOM_EMERGE_TIME, self.tilemap)
+        self.assertFalse(mushroom.emerging)
+        self.assertEqual(mushroom.y, mushroom.target_y)
+        self.assertEqual(mushroom.vx, MUSHROOM_SPEED)
+        self.assertTrue(mushroom.collectible)
+
+        for _ in range(120):
+            mushroom.update(1 / 60, self.tilemap)
+        self.assertTrue(mushroom.on_ground)
+        self.assertAlmostEqual(
+            mushroom.y, float(self.floor_top - Mushroom.HEIGHT)
+        )
+        self.assertTrue(mushroom.alive)
+        self.assertTrue(mushroom.try_collect(mushroom.rect))
+        self.assertFalse(mushroom.alive)
+        self.assertFalse(mushroom.collectible)
+        self.assertFalse(mushroom.try_collect(mushroom.rect))
+
+    def test_mushroom_bounces_off_walls(self) -> None:
+        tilemap = flat_tilemap(blocks={(6, 4): "#"})
+        stand_y = float(self.floor_top - Mushroom.HEIGHT)
+        mushroom = Mushroom(110.0, stand_y)
+        self.assertEqual(mushroom.vx, MUSHROOM_SPEED)
+        for _ in range(120):
+            mushroom.update(1 / 60, tilemap)
+        self.assertEqual(mushroom.vx, -MUSHROOM_SPEED)
+        self.assertLessEqual(mushroom.x, 6 * TILE_SIZE - Mushroom.WIDTH + 1e-6)
+        self.assertTrue(mushroom.alive)
+        self.assertTrue(mushroom.on_ground)
+
+    def test_mushroom_falls_out_of_world_and_disappears(self) -> None:
+        mushroom = Mushroom(10.0, float(self.tilemap.pixel_height + 100))
+        mushroom.update(1 / 60, self.tilemap)
+        self.assertFalse(mushroom.alive)
+
+    def test_brick_debris_spawns_and_expires(self) -> None:
+        particles = spawn_brick_debris(2, 3)
+        self.assertEqual(len(particles), 4)
+        self.assertTrue(all(isinstance(particle, Debris) for particle in particles))
+        self.assertEqual({particle.width for particle in particles}, {7, 8})
+        for particle in particles:
+            self.assertTrue(particle.alive)
+            self.assertAlmostEqual(particle.centerx, 2 * TILE_SIZE + TILE_SIZE / 2.0)
+            self.assertAlmostEqual(particle.centery, 3 * TILE_SIZE + TILE_SIZE / 2.0)
+            particle.update(0.5)
+            self.assertTrue(particle.alive)
+            particle.update(0.5)
+            self.assertFalse(particle.alive)
+            frozen = (particle.x, particle.y)
+            particle.update(1.0)
+            self.assertEqual((particle.x, particle.y), frozen)
+
+
+if __name__ == "__main__":
+    unittest.main()
