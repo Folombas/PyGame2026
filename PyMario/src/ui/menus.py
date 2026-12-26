@@ -1,0 +1,393 @@
+"""Game state enum and full-screen menu / result overlays."""
+
+from __future__ import annotations
+
+import math
+from enum import Enum
+
+import pygame
+
+from config import COLORS, WINDOW_WIDTH
+from src.ui.fonts import draw_text, get_font
+
+
+class GameState(Enum):
+    """High-level states of the game state machine."""
+
+    MENU = "menu"
+    PLAYING = "playing"
+    PAUSED = "paused"
+    LEVEL_COMPLETE = "level_complete"
+    GAME_OVER = "game_over"
+    VICTORY = "victory"
+
+
+def _lerp_color(
+    first: tuple[int, int, int],
+    second: tuple[int, int, int],
+    factor: float,
+) -> tuple[int, int, int]:
+    """Linearly interpolate two RGB colours."""
+    factor = max(0.0, min(1.0, factor))
+    return (
+        int(first[0] + (second[0] - first[0]) * factor),
+        int(first[1] + (second[1] - first[1]) * factor),
+        int(first[2] + (second[2] - first[2]) * factor),
+    )
+
+
+def _pulse_color(
+    time: float,
+    low: tuple[int, int, int] = (255, 255, 255),
+    high: tuple[int, int, int] = (255, 214, 76),
+    speed: float = 5.0,
+) -> tuple[int, int, int]:
+    """Oscillate between two colours for attention-grabbing prompts."""
+    factor = 0.5 + 0.5 * math.sin(time * speed)
+    return _lerp_color(low, high, factor)
+
+
+def _dim(
+    surface: pygame.Surface,
+    color: tuple[int, int, int] = (6, 8, 24),
+    alpha: int = 145,
+) -> None:
+    """Darken the current frame behind a modal overlay."""
+    overlay = pygame.Surface(surface.get_size(), pygame.SRCALPHA)
+    overlay.fill((*color, alpha))
+    surface.blit(overlay, (0, 0))
+
+
+def _panel(
+    surface: pygame.Surface,
+    rect: pygame.Rect,
+    border: tuple[int, int, int],
+    fill: tuple[int, int, int, int] = (16, 22, 52, 232),
+) -> None:
+    """Draw a framed translucent dialog panel."""
+    panel = pygame.Surface(rect.size, pygame.SRCALPHA)
+    rect_local = panel.get_rect()
+    panel.fill(fill)
+    pygame.draw.rect(panel, (7, 9, 24, 245), rect_local, 6)
+    pygame.draw.rect(panel, border, rect_local, 3)
+    pygame.draw.rect(
+        panel,
+        (255, 255, 255, 26),
+        rect_local.inflate(-18, -18),
+        1,
+    )
+    surface.blit(panel, rect.topleft)
+
+
+def _title(
+    surface: pygame.Surface,
+    text: str,
+    center: tuple[int, int],
+    size: int,
+    color: tuple[int, int, int],
+    shadow: tuple[int, int, int] = (48, 24, 70),
+) -> None:
+    """Draw a large centred title with a layered drop shadow."""
+    font = get_font(size, bold=True)
+    draw_text(
+        surface,
+        text,
+        font,
+        shadow,
+        (center[0] + 5, center[1] + 5),
+        anchor="center",
+    )
+    draw_text(
+        surface,
+        text,
+        font,
+        color,
+        (center[0] + 2, center[1] + 2),
+        anchor="center",
+    )
+    draw_text(surface, text, font, color, center, anchor="center")
+
+
+def draw_main_menu(surface: pygame.Surface, time: float) -> None:
+    """Render the title screen with prompt and control hints."""
+    width, height = surface.get_size()
+    center_x = width // 2
+
+    _title(surface, "PYMARIO", (center_x, 116), 88, COLORS["yellow"])
+    draw_text(
+        surface,
+        "A 2D PLATFORMER ADVENTURE",
+        get_font(22, bold=True),
+        COLORS["white"],
+        (center_x, 178),
+        anchor="center",
+        shadow=(20, 28, 74),
+        shadow_offset=(2, 3),
+    )
+
+    prompt_color = _pulse_color(time)
+    draw_text(
+        surface,
+        "PRESS ENTER TO START",
+        get_font(34, bold=True),
+        prompt_color,
+        (center_x, 258),
+        anchor="center",
+        shadow=(28, 20, 56),
+        shadow_offset=(3, 3),
+    )
+
+    panel_rect = pygame.Rect(center_x - 310, 308, 620, 142)
+    _panel(surface, panel_rect, COLORS["yellow"])
+    draw_text(
+        surface,
+        "CONTROLS",
+        get_font(16, bold=True),
+        COLORS["hud_accent"],
+        (center_x, 330),
+        anchor="center",
+        shadow=(8, 10, 28),
+        shadow_offset=(1, 1),
+    )
+    lines = (
+        "A / D  or  LEFT / RIGHT   -   MOVE",
+        "SPACE / W / UP   -   JUMP",
+        "P / ESC   -   PAUSE        R   -   RESTART LEVEL",
+    )
+    for index, line in enumerate(lines):
+        draw_text(
+            surface,
+            line,
+            get_font(19, bold=True),
+            COLORS["white"],
+            (center_x, 362 + index * 29),
+            anchor="center",
+            shadow=(8, 10, 28),
+            shadow_offset=(1, 2),
+        )
+
+    draw_text(
+        surface,
+        "3 WORLDS  -  COLLECT COINS  -  STOMP ENEMIES",
+        get_font(18, bold=True),
+        (234, 242, 255),
+        (center_x, 492),
+        anchor="center",
+        shadow=(20, 28, 74),
+        shadow_offset=(2, 2),
+    )
+    draw_text(
+        surface,
+        "ESC  -  QUIT",
+        get_font(15, bold=True),
+        (214, 226, 250),
+        (width - 24, height - 18),
+        anchor="bottomright",
+        shadow=(20, 28, 74),
+        shadow_offset=(1, 1),
+    )
+
+
+def draw_pause(surface: pygame.Surface, time: float) -> None:
+    """Render the pause overlay on top of the frozen game world."""
+    width = surface.get_width()
+    center_x = width // 2
+    _dim(surface)
+    panel_rect = pygame.Rect(center_x - 310, 148, 620, 246)
+    _panel(surface, panel_rect, COLORS["yellow"])
+    _title(surface, "PAUSED", (center_x, 204), 58, COLORS["yellow"])
+
+    draw_text(
+        surface,
+        "ENTER / P / ESC  -  RESUME",
+        get_font(25, bold=True),
+        _pulse_color(time),
+        (center_x, 276),
+        anchor="center",
+        shadow=(8, 10, 28),
+        shadow_offset=(2, 2),
+    )
+    draw_text(
+        surface,
+        "R  -  RESTART LEVEL",
+        get_font(22, bold=True),
+        COLORS["white"],
+        (center_x, 324),
+        anchor="center",
+        shadow=(8, 10, 28),
+        shadow_offset=(2, 2),
+    )
+    draw_text(
+        surface,
+        "Progress, score and lives are kept.",
+        get_font(17),
+        (204, 216, 244),
+        (center_x, 360),
+        anchor="center",
+    )
+
+
+def draw_level_complete(
+    surface: pygame.Surface,
+    time: float,
+    *,
+    level_index: int,
+    total_levels: int,
+    score: int,
+    coins: int,
+    time_bonus: int,
+) -> None:
+    """Render the between-level summary overlay."""
+    center_x = WINDOW_WIDTH // 2
+    _dim(surface)
+    panel_rect = pygame.Rect(center_x - 330, 98, 660, 344)
+    _panel(surface, panel_rect, COLORS["yellow"])
+    _title(surface, "LEVEL COMPLETE!", (center_x, 156), 52, COLORS["yellow"])
+    draw_text(
+        surface,
+        f"WORLD {level_index + 1} OF {total_levels} CLEARED",
+        get_font(22, bold=True),
+        COLORS["white"],
+        (center_x, 204),
+        anchor="center",
+        shadow=(8, 10, 28),
+        shadow_offset=(2, 2),
+    )
+    draw_text(
+        surface,
+        f"TIME BONUS   +{time_bonus}",
+        get_font(28, bold=True),
+        COLORS["hud_accent"],
+        (center_x, 262),
+        anchor="center",
+        shadow=(8, 10, 28),
+        shadow_offset=(2, 2),
+    )
+    draw_text(
+        surface,
+        f"SCORE  {score:06d}      COINS  x{coins:02d}",
+        get_font(24, bold=True),
+        COLORS["white"],
+        (center_x, 306),
+        anchor="center",
+        shadow=(8, 10, 28),
+        shadow_offset=(2, 2),
+    )
+    draw_text(
+        surface,
+        "PRESS ENTER FOR THE NEXT WORLD",
+        get_font(25, bold=True),
+        _pulse_color(time),
+        (center_x, 390),
+        anchor="center",
+        shadow=(8, 10, 28),
+        shadow_offset=(2, 2),
+    )
+
+
+def draw_victory(
+    surface: pygame.Surface,
+    time: float,
+    *,
+    score: int,
+    coins: int,
+    lives: int,
+) -> None:
+    """Render the final victory overlay after the last level."""
+    center_x = WINDOW_WIDTH // 2
+    _dim(surface)
+    panel_rect = pygame.Rect(center_x - 350, 76, 700, 392)
+    _panel(surface, panel_rect, COLORS["yellow"])
+    _title(surface, "GAME COMPLETE!", (center_x, 144), 58, COLORS["yellow"])
+    draw_text(
+        surface,
+        "ALL WORLDS CLEARED - YOU ARE THE CHAMPION!",
+        get_font(22, bold=True),
+        COLORS["white"],
+        (center_x, 196),
+        anchor="center",
+        shadow=(8, 10, 28),
+        shadow_offset=(2, 2),
+    )
+    stats = (
+        f"FINAL SCORE   {score:06d}",
+        f"COINS COLLECTED   x{coins:02d}",
+        f"LIVES LEFT   x{lives}",
+    )
+    for index, line in enumerate(stats):
+        draw_text(
+            surface,
+            line,
+            get_font(27, bold=True),
+            COLORS["hud_accent"] if index == 0 else COLORS["white"],
+            (center_x, 256 + index * 40),
+            anchor="center",
+            shadow=(8, 10, 28),
+            shadow_offset=(2, 2),
+        )
+    draw_text(
+        surface,
+        "ENTER  -  MAIN MENU        R  -  PLAY AGAIN",
+        get_font(24, bold=True),
+        _pulse_color(time),
+        (center_x, 420),
+        anchor="center",
+        shadow=(8, 10, 28),
+        shadow_offset=(2, 2),
+    )
+
+
+def draw_game_over(
+    surface: pygame.Surface,
+    time: float,
+    *,
+    score: int,
+    level_index: int,
+    total_levels: int,
+) -> None:
+    """Render the game-over overlay when no lives remain."""
+    center_x = surface.get_width() // 2
+    _dim(surface, color=(26, 4, 12), alpha=158)
+    panel_rect = pygame.Rect(center_x - 310, 108, 620, 332)
+    _panel(surface, panel_rect, COLORS["red"], fill=(26, 12, 34, 236))
+    _title(surface, "GAME OVER", (center_x, 180), 64, (255, 92, 82), shadow=(58, 12, 24))
+    draw_text(
+        surface,
+        f"SCORE  {score:06d}",
+        get_font(28, bold=True),
+        COLORS["white"],
+        (center_x, 252),
+        anchor="center",
+        shadow=(8, 10, 28),
+        shadow_offset=(2, 2),
+    )
+    draw_text(
+        surface,
+        f"REACHED WORLD {level_index + 1} OF {total_levels}",
+        get_font(20, bold=True),
+        (232, 218, 232),
+        (center_x, 290),
+        anchor="center",
+        shadow=(8, 10, 28),
+        shadow_offset=(1, 2),
+    )
+    draw_text(
+        surface,
+        "R  -  TRY AGAIN",
+        get_font(30, bold=True),
+        _pulse_color(time),
+        (center_x, 350),
+        anchor="center",
+        shadow=(8, 10, 28),
+        shadow_offset=(2, 2),
+    )
+    draw_text(
+        surface,
+        "ENTER  -  MAIN MENU",
+        get_font(21, bold=True),
+        COLORS["white"],
+        (center_x, 398),
+        anchor="center",
+        shadow=(8, 10, 28),
+        shadow_offset=(2, 2),
+    )

@@ -1,50 +1,585 @@
-"""PyMario entry point and main game loop."""
+"""PyMario entry point, game state machine and main loop."""
 
 from __future__ import annotations
 
 import pygame
 
-from config import FPS, GAME_TITLE, MAX_DT, WINDOW_HEIGHT, WINDOW_WIDTH
+from config import (
+    AUDIO_BUFFER,
+    AUDIO_CHANNELS,
+    AUDIO_SAMPLE_RATE,
+    BLOCK_COIN_SCORE,
+    BRICK_SCORE,
+    CAMERA_LOOK_AHEAD,
+    COINS_FOR_EXTRA_LIFE,
+    COIN_SCORE,
+    FPS,
+    GAME_TITLE,
+    LEVEL_CLEAR_BONUS,
+    MAX_DT,
+    MAX_LIVES,
+    MUSHROOM_SCORE,
+    PLAYER_SMALL_SIZE,
+    RESPAWN_INVULNERABILITY,
+    START_LIVES,
+    STOMP_SCORE,
+    TIME_BONUS_PER_SECOND,
+    WINDOW_HEIGHT,
+    WINDOW_WIDTH,
+)
+from src.audio.sound_manager import SoundManager
+from src.engine.camera import Camera
+from src.engine.physics import aabb_overlap
+from src.entities.base import Entity
+from src.entities.enemies import Enemy, make_enemy
+from src.entities.items import (
+    Coin,
+    Mushroom,
+    PoppingCoin,
+    spawn_brick_debris,
+)
+from src.entities.player import Player, PlayerInput
+from src.ui.hud import HUD
+from src.ui.menus import (
+    GameState,
+    draw_game_over,
+    draw_level_complete,
+    draw_main_menu,
+    draw_pause,
+    draw_victory,
+)
+from src.world.background import draw_background, menu_camera_x
+from src.world.levels import LEVELS, LevelDefinition
+from src.world.tilemap import BlockHit, TileMap
+
+_LEFT_KEYS = (pygame.K_LEFT, pygame.K_a)
+_RIGHT_KEYS = (pygame.K_RIGHT, pygame.K_d)
+_JUMP_KEYS = (pygame.K_SPACE, pygame.K_UP, pygame.K_w)
+_PAUSE_KEYS = (pygame.K_p, pygame.K_ESCAPE)
+_CONFIRM_KEYS = (pygame.K_RETURN, pygame.K_KP_ENTER)
+_FALLBACK_FILL = (86, 148, 255)
 
 
 class Game:
-    """Owns the window, the game loop and (eventually) the whole game state."""
+    """Coordinates input, simulation, rendering and the state machine."""
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        screen: pygame.Surface | None = None,
+        sound_enabled: bool = True,
+    ) -> None:
+        pygame.mixer.pre_init(
+            AUDIO_SAMPLE_RATE, -16, AUDIO_CHANNELS, AUDIO_BUFFER
+        )
         pygame.init()
-        self.screen = pygame.display.set_mode((WINDOW_WIDTH, WINDOW_HEIGHT))
-        pygame.display.set_caption(GAME_TITLE)
+        if screen is None:
+            self.screen = pygame.display.set_mode(
+                (WINDOW_WIDTH, WINDOW_HEIGHT)
+            )
+            pygame.display.set_caption(GAME_TITLE)
+        else:
+            self.screen = screen
+            if pygame.display.get_surface() is not None:
+                pygame.display.set_caption(GAME_TITLE)
+
         self.clock = pygame.time.Clock()
+        self.sound = SoundManager(enabled=sound_enabled)
+        self.hud = HUD()
         self.running = True
 
+        self.state = GameState.MENU
+        self.menu_time = 0.0
+        self.state_timer = 0.0
+
+        self.score = 0
+        self.coins = 0
+        self.lives = START_LIVES
+        self.level_index = 0
+        self.level: LevelDefinition = LEVELS[0]
+        self.level_bonus = 0
+        self.time_left = float(self.level.time_limit)
+
+        self.tilemap: TileMap | None = None
+        self.player: Player | None = None
+        self.camera: Camera | None = None
+        self.coins_entities: list[Coin] = []
+        self.enemies: list[Enemy] = []
+        self.powerups: list[Mushroom] = []
+        self.effects: list[Entity] = []
+
+        self._held_keys: set[int] = set()
+        self._jump_queued = False
+        self._jump_was_held = False
+
+    # ------------------------------------------------------------------
+    # State transitions and level lifecycle
+    # ------------------------------------------------------------------
+    def _reset_input(self) -> None:
+        """Clear queued jumps while preserving currently held movement keys.
+
+        Held keys are tracked through KEYDOWN/KEYUP events, so a player who
+        keeps holding right during a respawn or pause resume keeps moving
+        without having to release and press the key again.
+        """
+        self._jump_queued = False
+        self._jump_was_held = self._is_held(_JUMP_KEYS)
+
+    def _change_state(self, new_state: GameState) -> None:
+        """Switch the state machine and restart its animation timer."""
+        self.state = new_state
+        self.state_timer = 0.0
+        self._reset_input()
+
+    def _load_level(self, index: int, invulnerable: float = 0.0) -> None:
+        """Build a fresh tile map, entities and camera for level *index*."""
+        self.level_index = index
+        self.level = LEVELS[index]
+        tilemap = TileMap(self.level.rows)
+        self.tilemap = tilemap
+
+        tile_size = tilemap.tile_size
+        spawn_tx, spawn_ty = tilemap.player_spawn
+        spawn_x = spawn_tx * tile_size + (tile_size - PLAYER_SMALL_SIZE[0]) / 2.0
+        spawn_bottom = (spawn_ty + 1) * tile_size
+        spawn_y = spawn_bottom - PLAYER_SMALL_SIZE[1]
+        self.player = Player(spawn_x, spawn_y, invulnerable=invulnerable)
+
+        self.coins_entities = [
+            Coin.from_tile(tx, ty, tile_size) for tx, ty in tilemap.coin_positions
+        ]
+        self.enemies = [
+            make_enemy(kind, tx, ty, tile_size)
+            for kind, tx, ty in tilemap.enemy_spawns
+        ]
+        self.powerups = []
+        self.effects = []
+
+        camera = Camera(
+            WINDOW_WIDTH,
+            WINDOW_HEIGHT,
+            tilemap.pixel_width,
+            tilemap.pixel_height,
+        )
+        camera.snap_to(
+            self.player.rect, look_ahead=self.player.facing * CAMERA_LOOK_AHEAD
+        )
+        self.camera = camera
+        self.time_left = float(self.level.time_limit)
+        self.level_bonus = 0
+
+    def start_new_game(self) -> None:
+        """Reset all run statistics and start from the first level."""
+        self.score = 0
+        self.coins = 0
+        self.lives = START_LIVES
+        self._load_level(0, invulnerable=0.0)
+        self._change_state(GameState.PLAYING)
+
+    def restart_level(self) -> None:
+        """Restart the current level while keeping score, coins and lives."""
+        self._load_level(self.level_index, invulnerable=0.0)
+        self._change_state(GameState.PLAYING)
+
+    def go_to_menu(self) -> None:
+        """Return to the title screen."""
+        self._change_state(GameState.MENU)
+
+    def _next_level(self) -> None:
+        """Load the next level or finish the game after the last one."""
+        next_index = self.level_index + 1
+        if next_index >= len(LEVELS):
+            self._change_state(GameState.VICTORY)
+            return
+        self._load_level(next_index, invulnerable=0.0)
+        self._change_state(GameState.PLAYING)
+
+    def _lose_life(self) -> None:
+        """Handle death or timeout by respawning or ending the game."""
+        if self.state is not GameState.PLAYING:
+            return
+        self.lives = max(0, self.lives - 1)
+        self.sound.play("death")
+        if self.lives == 0:
+            self._change_state(GameState.GAME_OVER)
+            return
+        self._load_level(self.level_index, invulnerable=RESPAWN_INVULNERABILITY)
+        self._change_state(GameState.PLAYING)
+
+    def _complete_level(self) -> None:
+        """Award the clear/time bonus and move to the summary or victory."""
+        if self.state is not GameState.PLAYING:
+            return
+        safe_time = max(0.0, self.time_left)
+        self.level_bonus = int(safe_time) * TIME_BONUS_PER_SECOND
+        self.score += LEVEL_CLEAR_BONUS + self.level_bonus
+        self.sound.play("victory")
+        if self.level_index + 1 >= len(LEVELS):
+            self._change_state(GameState.VICTORY)
+        else:
+            self._change_state(GameState.LEVEL_COMPLETE)
+
+    # ------------------------------------------------------------------
+    # Event handling and input
+    # ------------------------------------------------------------------
     def handle_event(self, event: pygame.event.Event) -> None:
-        """React to a single pygame event."""
+        """Process one pygame event and update the state machine."""
         if event.type == pygame.QUIT:
             self.running = False
-        elif event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
-            self.running = False
+            return
+        if event.type == pygame.KEYUP:
+            self._held_keys.discard(event.key)
+            return
+        if event.type != pygame.KEYDOWN:
+            return
+
+        key = event.key
+        self._held_keys.add(key)
+        if key in _JUMP_KEYS:
+            self._jump_queued = True
+
+        if self.state is GameState.MENU:
+            if key in _CONFIRM_KEYS:
+                self.start_new_game()
+            elif key == pygame.K_ESCAPE:
+                self.running = False
+        elif self.state is GameState.PLAYING:
+            if key in _PAUSE_KEYS:
+                self._change_state(GameState.PAUSED)
+            elif key == pygame.K_r:
+                self.restart_level()
+        elif self.state is GameState.PAUSED:
+            if key in _PAUSE_KEYS or key in _CONFIRM_KEYS:
+                self._change_state(GameState.PLAYING)
+            elif key == pygame.K_r:
+                self.restart_level()
+        elif self.state is GameState.LEVEL_COMPLETE:
+            if key in _CONFIRM_KEYS:
+                self._next_level()
+        elif self.state is GameState.GAME_OVER:
+            if key == pygame.K_r:
+                self.start_new_game()
+            elif key in _CONFIRM_KEYS:
+                self.go_to_menu()
+        elif self.state is GameState.VICTORY:
+            if key in _CONFIRM_KEYS:
+                self.go_to_menu()
+            elif key == pygame.K_r:
+                self.start_new_game()
+
+    def _is_held(self, keys: tuple[int, ...]) -> bool:
+        """Whether any key from *keys* is currently held."""
+        return any(key in self._held_keys for key in keys)
+
+    def _current_input(self) -> PlayerInput:
+        """Build this frame's player intent from keyboard state."""
+        jump_held = self._is_held(_JUMP_KEYS)
+        jump_pressed = self._jump_queued or (
+            jump_held and not self._jump_was_held
+        )
+        self._jump_queued = False
+        self._jump_was_held = jump_held
+        return PlayerInput(
+            left=self._is_held(_LEFT_KEYS),
+            right=self._is_held(_RIGHT_KEYS),
+            jump_pressed=jump_pressed,
+            jump_held=jump_held,
+        )
+
+    # ------------------------------------------------------------------
+    # Gameplay simulation
+    # ------------------------------------------------------------------
+    def add_coin(self, score_value: int = COIN_SCORE) -> None:
+        """Register a collected coin, add score and grant extra lives."""
+        self.coins += 1
+        self.score += score_value
+        if (
+            self.coins % COINS_FOR_EXTRA_LIFE == 0
+            and self.lives < MAX_LIVES
+        ):
+            self.lives += 1
+            self.sound.play("oneup")
+
+    def _apply_block_hit(self, hit: BlockHit, tilemap: TileMap) -> None:
+        """Translate an interactive block hit into score, items and effects."""
+        if hit.kind == "coin":
+            self.add_coin(BLOCK_COIN_SCORE)
+            self.effects.append(
+                PoppingCoin(hit.tx, hit.ty, tilemap.tile_size)
+            )
+            self.sound.play("coin")
+        elif hit.kind == "mushroom":
+            self.powerups.append(
+                Mushroom.from_block(hit.tx, hit.ty, tilemap.tile_size)
+            )
+            self.sound.play("powerup")
+        elif hit.kind == "brick_break":
+            self.score += BRICK_SCORE
+            self.effects.extend(
+                spawn_brick_debris(hit.tx, hit.ty, tilemap.tile_size)
+            )
+            self.sound.play("break")
+        elif hit.kind in ("brick_bump", "used"):
+            self.sound.play("bump")
+
+    def _handle_head_bumps(self) -> None:
+        """Trigger blocks hit from below by the player's head."""
+        if self.tilemap is None or self.player is None:
+            return
+        processed: set[tuple[int, int]] = set()
+        for tile_hit in self.player.head_bumps:
+            position = (tile_hit.tx, tile_hit.ty)
+            if position in processed:
+                continue
+            processed.add(position)
+            result = self.tilemap.hit_block(
+                tile_hit.tx, tile_hit.ty, self.player.is_big
+            )
+            if result is not None:
+                self._apply_block_hit(result, self.tilemap)
+
+    def _update_items(self, dt: float) -> None:
+        """Move power-ups and visual effects, then collect mushrooms."""
+        if self.tilemap is None or self.player is None:
+            return
+        for powerup in self.powerups:
+            powerup.update(dt, self.tilemap)
+        for effect in self.effects:
+            effect.update(dt)
+        self.effects = [effect for effect in self.effects if effect.alive]
+
+        remaining: list[Mushroom] = []
+        for powerup in self.powerups:
+            if not powerup.alive:
+                continue
+            if powerup.try_collect(self.player.rect):
+                self.player.grow()
+                self.score += MUSHROOM_SCORE
+                self.sound.play("powerup")
+            else:
+                remaining.append(powerup)
+        self.powerups = remaining
+
+    def _update_coins(self, dt: float) -> None:
+        """Animate coins and collect those touched by the player."""
+        if self.player is None:
+            return
+        for coin in self.coins_entities:
+            coin.update(dt)
+        for coin in self.coins_entities:
+            if coin.try_collect(self.player.rect):
+                self.add_coin(COIN_SCORE)
+                self.sound.play("coin")
+        self.coins_entities = [
+            coin for coin in self.coins_entities if coin.alive
+        ]
+
+    def _update_enemies(self, dt: float) -> None:
+        """Advance enemies, removing squashed or fallen ones."""
+        if self.tilemap is None:
+            return
+        for enemy in self.enemies:
+            enemy.update(dt, self.tilemap)
+        fall_limit = self.tilemap.pixel_height + 160
+        self.enemies = [
+            enemy
+            for enemy in self.enemies
+            if not enemy.removable and enemy.y < fall_limit
+        ]
+
+    def _handle_enemy_collisions(self, jump_held: bool) -> bool:
+        """Resolve player/enemy contacts.
+
+        Returns ``True`` when the player was hurt and the run was reset or
+        ended, so the caller can stop processing the current frame.
+        """
+        if self.player is None:
+            return False
+        player = self.player
+        for enemy in self.enemies:
+            if not enemy.alive:
+                continue
+            if not aabb_overlap(player.rect, enemy.rect):
+                continue
+            enemy_rect = enemy.rect
+            from_above = player.prev_bottom <= enemy_rect.top + 10.0
+            if player.vy > 0.0 and from_above and enemy.stomp():
+                self.score += STOMP_SCORE
+                self.sound.play("stomp")
+                player.bounce(jump_held)
+                continue
+
+            outcome = player.take_damage()
+            if outcome == "shrink":
+                self.sound.play("shrink")
+            elif outcome == "dead":
+                self._lose_life()
+                return True
+        return False
+
+    def _update_playing(self, dt: float) -> None:
+        """Advance one frame of active gameplay."""
+        if (
+            self.tilemap is None
+            or self.player is None
+            or self.camera is None
+        ):
+            return
+
+        self.time_left -= dt
+        if self.time_left <= 0.0:
+            self.time_left = 0.0
+            self._lose_life()
+            return
+
+        player_input = self._current_input()
+        player = self.player
+        tilemap = self.tilemap
+
+        player.update(dt, player_input, tilemap)
+        # Keep the hero inside the horizontal limits of the level.
+        max_x = float(tilemap.pixel_width - player.width)
+        if player.x < 0.0:
+            player.x = 0.0
+            player.vx = max(0.0, player.vx)
+        elif player.x > max_x:
+            player.x = max_x
+            player.vx = min(0.0, player.vx)
+
+        tilemap.update(dt)
+        self._handle_head_bumps()
+        self._update_items(dt)
+        self._update_coins(dt)
+        self._update_enemies(dt)
+
+        if self._handle_enemy_collisions(player_input.jump_held):
+            return
+
+        if (
+            tilemap.finish_rect is not None
+            and aabb_overlap(player.rect, tilemap.finish_rect)
+        ):
+            self._complete_level()
+            return
+
+        if player.y > tilemap.pixel_height + 96:
+            self._lose_life()
+            return
+
+        self.camera.follow(
+            player.rect,
+            dt,
+            look_ahead=player.facing * CAMERA_LOOK_AHEAD,
+        )
 
     def update(self, dt: float) -> None:
-        """Advance the game simulation by *dt* seconds."""
+        """Advance the simulation by *dt* seconds."""
+        dt = max(0.0, min(dt, MAX_DT))
+        self.menu_time += dt
+        self.state_timer += dt
+        if self.state is GameState.PLAYING:
+            self._update_playing(dt)
+
+    # ------------------------------------------------------------------
+    # Rendering and main loop
+    # ------------------------------------------------------------------
+    def _draw_world(self) -> None:
+        """Render the active level, entities and HUD."""
+        if (
+            self.tilemap is None
+            or self.player is None
+            or self.camera is None
+        ):
+            self.screen.fill(_FALLBACK_FILL)
+            return
+
+        draw_background(
+            self.screen,
+            self.camera.x,
+            self.level.theme,
+            self.menu_time,
+        )
+        # Power-ups are drawn before tiles so they appear to emerge from blocks.
+        for powerup in self.powerups:
+            powerup.draw(self.screen, self.camera)
+        self.tilemap.draw(self.screen, self.camera)
+        for coin in self.coins_entities:
+            coin.draw(self.screen, self.camera)
+        for enemy in self.enemies:
+            enemy.draw(self.screen, self.camera)
+        self.player.draw(self.screen, self.camera)
+        for effect in self.effects:
+            effect.draw(self.screen, self.camera)
+
+        self.hud.draw(
+            self.screen,
+            score=self.score,
+            coins=self.coins,
+            lives=self.lives,
+            time_left=self.time_left,
+            level_index=self.level_index,
+            total_levels=len(LEVELS),
+            level_name=self.level.name,
+            power_state=self.player.power_state,
+        )
 
     def draw(self) -> None:
-        """Render the current frame."""
-        self.screen.fill((86, 148, 255))
-        pygame.display.flip()
+        """Render the current state into the game window."""
+        if self.state is GameState.MENU:
+            draw_background(
+                self.screen,
+                menu_camera_x(self.menu_time),
+                "day",
+                self.menu_time,
+            )
+            draw_main_menu(self.screen, self.menu_time)
+            return
+
+        self._draw_world()
+        if self.state is GameState.PAUSED:
+            draw_pause(self.screen, self.state_timer)
+        elif self.state is GameState.LEVEL_COMPLETE:
+            draw_level_complete(
+                self.screen,
+                self.state_timer,
+                level_index=self.level_index,
+                total_levels=len(LEVELS),
+                score=self.score,
+                coins=self.coins,
+                time_bonus=self.level_bonus,
+            )
+        elif self.state is GameState.GAME_OVER:
+            draw_game_over(
+                self.screen,
+                self.state_timer,
+                score=self.score,
+                level_index=self.level_index,
+                total_levels=len(LEVELS),
+            )
+        elif self.state is GameState.VICTORY:
+            draw_victory(
+                self.screen,
+                self.state_timer,
+                score=self.score,
+                coins=self.coins,
+                lives=self.lives,
+            )
 
     def run(self) -> None:
-        """Run the main loop at a fixed target frame rate."""
+        """Run the event/update/render loop at the target FPS."""
         while self.running:
             dt = min(self.clock.tick(FPS) / 1000.0, MAX_DT)
             for event in pygame.event.get():
                 self.handle_event(event)
+            if not self.running:
+                break
             self.update(dt)
             self.draw()
+            pygame.display.flip()
         pygame.quit()
 
 
 def main() -> None:
-    """Start PyMario."""
+    """Start the PyMario application."""
     Game().run()
 
 
