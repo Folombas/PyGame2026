@@ -25,25 +25,48 @@ class Camera:
         world_width: int = WINDOW_WIDTH,
         world_height: int = WINDOW_HEIGHT,
         smoothness: float = CAMERA_SMOOTHNESS,
+        deadzone: float = 0.0,
     ) -> None:
         if viewport_width <= 0 or viewport_height <= 0:
             raise ValueError("Viewport dimensions must be positive")
         if smoothness <= 0:
             raise ValueError("Smoothness must be positive")
+        if deadzone < 0:
+            raise ValueError("Deadzone must not be negative")
         self.viewport_width = viewport_width
         self.viewport_height = viewport_height
         self.world_width = max(world_width, viewport_width)
         self.world_height = max(world_height, viewport_height)
         self.smoothness = smoothness
+        self.deadzone = float(deadzone)
         self.x: float = 0.0
         self.y: float = 0.0
 
     def _desired_position(
-        self, target: pygame.Rect, look_ahead: float = 0.0
+        self,
+        target: pygame.Rect,
+        look_ahead: float = 0.0,
+        use_deadzone: bool = False,
     ) -> tuple[float, float]:
-        """Return the ideal top-left camera position for *target*."""
-        desired_x = target.centerx + look_ahead - self.viewport_width * CAMERA_ANCHOR_X
+        """Return the ideal top-left camera position for *target*.
+
+        With ``use_deadzone`` the camera ignores horizontal target movement
+        while the target stays inside the box of half-width ``deadzone``
+        around its anchor point on screen. Without it (or with a zero
+        deadzone) the target is always kept exactly on the anchor.
+        """
+        anchor_x = self.viewport_width * CAMERA_ANCHOR_X
         desired_y = target.centery - self.viewport_height * CAMERA_ANCHOR_Y
+        if use_deadzone and self.deadzone > 0.0:
+            target_screen_x = target.centerx + look_ahead - self.x
+            if target_screen_x > anchor_x + self.deadzone:
+                desired_x = target.centerx + look_ahead - (anchor_x + self.deadzone)
+            elif target_screen_x < anchor_x - self.deadzone:
+                desired_x = target.centerx + look_ahead - (anchor_x - self.deadzone)
+            else:
+                desired_x = self.x
+            return desired_x, desired_y
+        desired_x = target.centerx + look_ahead - anchor_x
         return desired_x, desired_y
 
     def clamp(self) -> None:
@@ -62,7 +85,9 @@ class Camera:
         """Smoothly move the camera toward *target* using frame-rate safe easing."""
         if dt <= 0.0:
             return
-        desired_x, desired_y = self._desired_position(target, look_ahead)
+        desired_x, desired_y = self._desired_position(
+            target, look_ahead, use_deadzone=True
+        )
         alpha = 1.0 - math.exp(-self.smoothness * min(dt, 0.1))
         self.x += (desired_x - self.x) * alpha
         self.y += (desired_y - self.y) * alpha

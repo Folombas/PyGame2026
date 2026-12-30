@@ -10,6 +10,7 @@ from config import (
     AUDIO_SAMPLE_RATE,
     BLOCK_COIN_SCORE,
     BRICK_SCORE,
+    CAMERA_DEADZONE,
     CAMERA_LOOK_AHEAD,
     COINS_FOR_EXTRA_LIFE,
     COIN_SCORE,
@@ -159,6 +160,7 @@ class Game:
             WINDOW_HEIGHT,
             tilemap.pixel_width,
             tilemap.pixel_height,
+            deadzone=CAMERA_DEADZONE,
         )
         camera.snap_to(
             self.player.rect, look_ahead=self.player.facing * CAMERA_LOOK_AHEAD

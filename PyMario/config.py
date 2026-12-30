@@ -61,6 +61,7 @@ CAMERA_SMOOTHNESS: float = 7.0
 CAMERA_LOOK_AHEAD: float = 56.0
 CAMERA_ANCHOR_X: float = 0.40
 CAMERA_ANCHOR_Y: float = 0.58
+CAMERA_DEADZONE: float = 44.0
 
 # Palette (pixel-art inspired)
 COLORS: dict[str, tuple[int, int, int]] = {

@@ -92,6 +92,47 @@ class CameraTests(unittest.TestCase):
             self.assertLessEqual(camera.x, 1920 - WINDOW_WIDTH)
             self.assertLessEqual(camera.y, 1080 - WINDOW_HEIGHT)
 
+    def test_negative_deadzone_is_rejected(self) -> None:
+        with self.assertRaises(ValueError):
+            Camera(WINDOW_WIDTH, WINDOW_HEIGHT, 2000, 800, deadzone=-1.0)
+
+    def test_deadzone_ignores_small_moves_and_then_follows(self) -> None:
+        camera = Camera(
+            WINDOW_WIDTH, WINDOW_HEIGHT, 4000, 1600, deadzone=50.0
+        )
+        anchor_x = WINDOW_WIDTH * CAMERA_ANCHOR_X
+        target = pygame.Rect(1000, 700, 24, 32)
+        camera.snap_to(target)
+        # Snap still centres the target on the anchor regardless of deadzone.
+        self.assertAlmostEqual(
+            target.centerx - camera.x, anchor_x
+        )
+        x0 = camera.x
+        # Small movement to the right stays inside the deadzone: no scrolling.
+        inside = target.move(40, 0)
+        for _ in range(30):
+            camera.follow(inside, 1 / 60)
+        self.assertEqual(camera.x, x0)
+        # Moving two tiles past the deadzone edge starts scrolling right.
+        outside = target.move(200, 0)
+        camera.follow(outside, 1 / 60)
+        self.assertGreater(camera.x, x0)
+        self.assertLess(camera.x, x0 + 150.0)
+        for _ in range(300):
+            camera.follow(outside, 1 / 60)
+        self.assertAlmostEqual(
+            outside.centerx - camera.x, anchor_x + 50.0, places=2
+        )
+        # Moving back left past the deadzone scrolls the camera the other way.
+        x_before = camera.x
+        left_outside = target.move(-200, 0)
+        for _ in range(400):
+            camera.follow(left_outside, 1 / 60)
+        self.assertLess(camera.x, x_before)
+        self.assertAlmostEqual(
+            left_outside.centerx - camera.x, anchor_x - 50.0, places=2
+        )
+
     def test_offsets_and_coordinate_conversions(self) -> None:
         camera = Camera(WINDOW_WIDTH, WINDOW_HEIGHT, 4000, 1080)
         camera.x = 12.6
