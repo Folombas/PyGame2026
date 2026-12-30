@@ -437,6 +437,68 @@ class GameTests(unittest.TestCase):
         )
         self.assertEqual(len(game.enemies), len(game.tilemap.enemy_spawns))
 
+    def test_simultaneous_stomps_score_both_and_keep_player_safe(self) -> None:
+        game = self.start()
+        game.coins_entities = []
+        game.powerups = []
+        game.effects = []
+        floor_top = 13 * TILE_SIZE
+        assert game.player is not None
+        first = Goomba(400.0, float(floor_top - Goomba.HEIGHT))
+        second = Goomba(400.0, float(floor_top - Goomba.HEIGHT))
+        game.enemies = [first, second]
+        player = game.player
+        player.x = 400.0 + (first.width - player.width) / 2.0
+        player.y = first.y - player.height - 4.0
+        player.vx = 0.0
+        player.vy = 140.0
+        player.on_ground = False
+        player.invulnerable_timer = 0.0
+        score_before = game.score
+        lives_before = game.lives
+
+        for _ in range(20):
+            game.update(1 / 60)
+            if not first.alive and not second.alive:
+                break
+
+        self.assertFalse(first.alive)
+        self.assertFalse(second.alive)
+        self.assertEqual(game.score, score_before + 2 * STOMP_SCORE)
+        self.assertEqual(game.lives, lives_before)
+        self.assertTrue(player.alive)
+        self.assertIs(game.state, GameState.PLAYING)
+        self.assertLess(player.vy, 0.0)
+
+    def test_multiple_side_contacts_respect_invulnerability(self) -> None:
+        game = self.start()
+        game.coins_entities = []
+        game.powerups = []
+        game.effects = []
+        floor_top = 13 * TILE_SIZE
+        assert game.player is not None
+        player = game.player
+        self.assertTrue(player.grow())
+        player.invulnerable_timer = 0.0
+        player.x = 200.0
+        player.y = float(floor_top - player.height)
+        player.vx = 0.0
+        player.vy = 0.0
+        player.on_ground = True
+        game.enemies = [
+            Goomba(200.0, float(floor_top - Goomba.HEIGHT)),
+            Goomba(200.0, float(floor_top - Goomba.HEIGHT)),
+        ]
+        lives_before = game.lives
+
+        game.update(1 / 60)
+
+        self.assertFalse(player.is_big)
+        self.assertTrue(player.alive)
+        self.assertEqual(game.lives, lives_before)
+        self.assertEqual(game.state, GameState.PLAYING)
+        self.assertGreater(player.invulnerable_timer, 0.0)
+
     def test_fall_timeout_game_over_and_restart(self) -> None:
         game = self.start()
         game.enemies = []

@@ -429,17 +429,22 @@ class Game:
         if self.player is None:
             return False
         player = self.player
+        # Capture the descending state once: bouncing off one enemy must not
+        # turn another simultaneously overlapped enemy into side damage.
+        descending = player.vy > 0.0
+        previous_bottom = player.prev_bottom
+        stomped_any = False
         for enemy in self.enemies:
             if not enemy.alive:
                 continue
             if not aabb_overlap(player.rect, enemy.rect):
                 continue
             enemy_rect = enemy.rect
-            from_above = player.prev_bottom <= enemy_rect.top + 10.0
-            if player.vy > 0.0 and from_above and enemy.stomp():
+            from_above = previous_bottom <= enemy_rect.top + 10.0
+            if descending and from_above and enemy.stomp():
                 self.score += STOMP_SCORE
                 self.sound.play("stomp")
-                player.bounce(jump_held)
+                stomped_any = True
                 continue
 
             outcome = player.take_damage()
@@ -448,6 +453,8 @@ class Game:
             elif outcome == "dead":
                 self._lose_life()
                 return True
+        if stomped_any:
+            player.bounce(jump_held)
         return False
 
     def _update_playing(self, dt: float) -> None:
