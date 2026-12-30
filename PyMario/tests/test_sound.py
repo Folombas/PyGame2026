@@ -7,6 +7,7 @@ from unittest import mock
 
 import pygame
 
+from src.audio import sound_manager as sound_module
 from src.audio.sound_manager import SoundManager
 from tests.helpers import init_pygame
 
@@ -60,6 +61,24 @@ class SoundManagerTests(unittest.TestCase):
         self.assertFalse(manager.available)
         manager.play("coin")
         manager.stop_all()
+
+    def test_synthesised_buffers_are_cached_between_managers(self) -> None:
+        with mock.patch.object(sound_module, "_BUFFER_CACHE", {}):
+            first = SoundManager(enabled=True)
+            if not first.available:
+                self.skipTest("mixer unavailable in this environment")
+            cache_keys = set(sound_module._BUFFER_CACHE)
+            self.assertEqual(len(cache_keys), len(_SOUND_NAMES))
+            with mock.patch.object(
+                SoundManager,
+                "_render_samples",
+                side_effect=AssertionError("effects must come from cache"),
+            ):
+                second = SoundManager(enabled=True)
+            self.assertEqual(set(sound_module._BUFFER_CACHE), cache_keys)
+            self.assertTrue(second.available)
+            for name in _SOUND_NAMES:
+                self.assertIn(name, second._sounds)
 
     def test_procedural_effects_play_without_errors(self) -> None:
         manager = SoundManager(enabled=True)

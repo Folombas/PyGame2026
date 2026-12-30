@@ -12,6 +12,10 @@ from config import AUDIO_BUFFER, AUDIO_CHANNELS, AUDIO_SAMPLE_RATE
 # A tone is (start_frequency_hz, end_frequency_hz, duration_seconds).
 Tone = tuple[float, float, float]
 
+# Synthesised PCM buffers keyed by (sample_rate, channels, effect_name) so a
+# new Game / SoundManager does not re-run the pure-Python synth loops.
+_BUFFER_CACHE: dict[tuple[int, int, str], bytes] = {}
+
 
 class SoundManager:
     """Synthesises short chiptune effects in memory and plays them safely.
@@ -179,8 +183,12 @@ class SoundManager:
             ),
         }
         for name, (tones, wave, volume) in specs.items():
+            cache_key = (self._sample_rate, self._channels, name)
             try:
-                buffer = self._render_samples(tones, wave, volume)
+                buffer = _BUFFER_CACHE.get(cache_key)
+                if buffer is None:
+                    buffer = self._render_samples(tones, wave, volume)
+                    _BUFFER_CACHE[cache_key] = buffer
                 sound = pygame.mixer.Sound(buffer=buffer)
                 sound.set_volume(self.volume)
                 self._sounds[name] = sound
