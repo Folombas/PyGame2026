@@ -113,7 +113,7 @@ class CachedRenderingTests(unittest.TestCase):
 
     def test_all_menu_overlays_draw_headless(self) -> None:
         for _ in range(2):
-            menus.draw_main_menu(self.surface, 0.5)
+            menus.draw_main_menu(self.surface, 0.5, high_score=12345)
             menus.draw_pause(self.surface, 0.5)
             menus.draw_level_complete(
                 self.surface,
@@ -125,10 +125,20 @@ class CachedRenderingTests(unittest.TestCase):
                 time_bonus=500,
             )
             menus.draw_game_over(
-                self.surface, 0.5, score=1234, level_index=1, total_levels=3
+                self.surface,
+                0.5,
+                score=1234,
+                level_index=1,
+                total_levels=3,
+                high_score=12345,
             )
             menus.draw_victory(
-                self.surface, 0.5, score=9999, coins=12, lives=2
+                self.surface,
+                0.5,
+                score=9999,
+                coins=12,
+                lives=2,
+                high_score=12345,
             )
 
 

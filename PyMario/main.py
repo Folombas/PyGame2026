@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pygame
 
 from config import (
@@ -54,6 +56,7 @@ from src.ui.menus import (
 )
 from src.world.background import draw_background, menu_camera_x
 from src.world.levels import LEVELS, LevelDefinition
+from src.save import default_save_path, load_high_score, save_high_score
 from src.world.tilemap import BlockHit, TileMap
 
 _LEFT_KEYS = (pygame.K_LEFT, pygame.K_a)
@@ -71,6 +74,7 @@ class Game:
         self,
         screen: pygame.Surface | None = None,
         sound_enabled: bool = True,
+        save_path: str | Path | None = None,
     ) -> None:
         pygame.mixer.pre_init(
             AUDIO_SAMPLE_RATE, -16, AUDIO_CHANNELS, AUDIO_BUFFER
@@ -105,6 +109,11 @@ class Game:
         self.score = 0
         self.coins = 0
         self.lives = START_LIVES
+        self.save_path = (
+            Path(save_path).expanduser() if save_path is not None else None
+        )
+        self.high_score = load_high_score(self.save_path)
+        self._high_score_dirty = False
         self.level_index = 0
         self.level: LevelDefinition = LEVELS[0]
         self.level_bonus = 0
@@ -179,8 +188,18 @@ class Game:
         self.time_left = float(self.level.time_limit)
         self.level_bonus = 0
 
+    def _sync_high_score(self, persist: bool = False) -> None:
+        """Track the best score and optionally flush it to disk."""
+        if self.score > self.high_score:
+            self.high_score = self.score
+            self._high_score_dirty = True
+        if persist and self._high_score_dirty and self.save_path is not None:
+            if save_high_score(self.save_path, self.high_score):
+                self._high_score_dirty = False
+
     def start_new_game(self) -> None:
         """Reset all run statistics and start from the first level."""
+        self._sync_high_score(persist=True)
         self.score = 0
         self.coins = 0
         self.lives = START_LIVES
@@ -194,6 +213,7 @@ class Game:
 
     def go_to_menu(self) -> None:
         """Return to the title screen."""
+        self._sync_high_score(persist=True)
         self._change_state(GameState.MENU)
 
     def _next_level(self) -> None:
@@ -212,6 +232,7 @@ class Game:
         self.lives = max(0, self.lives - 1)
         self.sound.play("death")
         if self.lives == 0:
+            self._sync_high_score(persist=True)
             self._change_state(GameState.GAME_OVER)
             return
         self._load_level(self.level_index, invulnerable=RESPAWN_INVULNERABILITY)
@@ -224,6 +245,7 @@ class Game:
         safe_time = max(0.0, self.time_left)
         self.level_bonus = int(safe_time) * TIME_BONUS_PER_SECOND
         self.score += LEVEL_CLEAR_BONUS + self.level_bonus
+        self._sync_high_score(persist=True)
         self.sound.play("victory")
         if self.level_index + 1 >= len(LEVELS):
             self._change_state(GameState.VICTORY)
@@ -492,6 +514,7 @@ class Game:
         self.state_timer += dt
         if self.state is GameState.PLAYING:
             self._update_playing(dt)
+        self._sync_high_score()
 
     def advance(self, frame_dt: float) -> int:
         """Feed a rendered frame's duration into the fixed-step accumulator.
@@ -568,7 +591,11 @@ class Game:
                 "day",
                 self.menu_time,
             )
-            draw_main_menu(self.screen, self.menu_time)
+            draw_main_menu(
+                self.screen,
+                self.menu_time,
+                high_score=self.high_score,
+            )
             return
 
         self._draw_world()
@@ -591,6 +618,7 @@ class Game:
                 score=self.score,
                 level_index=self.level_index,
                 total_levels=len(LEVELS),
+                high_score=self.high_score,
             )
         elif self.state is GameState.VICTORY:
             draw_victory(
@@ -599,6 +627,7 @@ class Game:
                 score=self.score,
                 coins=self.coins,
                 lives=self.lives,
+                high_score=self.high_score,
             )
 
     def run(self) -> None:
@@ -613,13 +642,14 @@ class Game:
             self.advance(frame_dt)
             self.draw()
             pygame.display.flip()
+        self._sync_high_score(persist=True)
         self.sound.stop_all()
         pygame.quit()
 
 
 def main() -> None:
     """Start the PyMario application."""
-    Game().run()
+    Game(save_path=default_save_path()).run()
 
 
 if __name__ == "__main__":

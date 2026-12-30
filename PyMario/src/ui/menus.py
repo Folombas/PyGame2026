@@ -133,8 +133,10 @@ def _title(
     draw_text(surface, text, font, color, center, anchor="center")
 
 
-def draw_main_menu(surface: pygame.Surface, time: float) -> None:
-    """Render the title screen with prompt and control hints."""
+def draw_main_menu(
+    surface: pygame.Surface, time: float, *, high_score: int = 0
+) -> None:
+    """Render the title screen with prompt, best score and control hints."""
     width, height = surface.get_size()
     center_x = width // 2
 
@@ -148,6 +150,17 @@ def draw_main_menu(surface: pygame.Surface, time: float) -> None:
         anchor="center",
         shadow=(20, 28, 74),
         shadow_offset=(2, 3),
+    )
+
+    draw_text(
+        surface,
+        f"BEST SCORE  {max(0, high_score):06d}",
+        get_font(18, bold=True),
+        COLORS["hud_accent"],
+        (center_x, 218),
+        anchor="center",
+        shadow=(20, 28, 74),
+        shadow_offset=(2, 2),
     )
 
     prompt_color = _pulse_color(time)
@@ -317,6 +330,7 @@ def draw_victory(
     score: int,
     coins: int,
     lives: int,
+    high_score: int = 0,
 ) -> None:
     """Render the final victory overlay after the last level."""
     center_x = WINDOW_WIDTH // 2
@@ -352,6 +366,16 @@ def draw_victory(
         )
     draw_text(
         surface,
+        f"BEST SCORE   {max(score, high_score):06d}",
+        get_font(22, bold=True),
+        (255, 240, 180),
+        (center_x, 378),
+        anchor="center",
+        shadow=(8, 10, 28),
+        shadow_offset=(2, 2),
+    )
+    draw_text(
+        surface,
         "ENTER  -  MAIN MENU        R  -  PLAY AGAIN",
         get_font(24, bold=True),
         _pulse_color(time),
@@ -369,19 +393,20 @@ def draw_game_over(
     score: int,
     level_index: int,
     total_levels: int,
+    high_score: int = 0,
 ) -> None:
     """Render the game-over overlay when no lives remain."""
     center_x = surface.get_width() // 2
     _dim(surface, color=(26, 4, 12), alpha=158)
-    panel_rect = pygame.Rect(center_x - 310, 108, 620, 332)
+    panel_rect = pygame.Rect(center_x - 310, 100, 620, 356)
     _panel(surface, panel_rect, COLORS["red"], fill=(26, 12, 34, 236))
-    _title(surface, "GAME OVER", (center_x, 180), 64, (255, 92, 82), shadow=(58, 12, 24))
+    _title(surface, "GAME OVER", (center_x, 170), 64, (255, 92, 82), shadow=(58, 12, 24))
     draw_text(
         surface,
         f"SCORE  {score:06d}",
         get_font(28, bold=True),
         COLORS["white"],
-        (center_x, 252),
+        (center_x, 238),
         anchor="center",
         shadow=(8, 10, 28),
         shadow_offset=(2, 2),
@@ -391,7 +416,17 @@ def draw_game_over(
         f"REACHED WORLD {level_index + 1} OF {total_levels}",
         get_font(20, bold=True),
         (232, 218, 232),
-        (center_x, 290),
+        (center_x, 276),
+        anchor="center",
+        shadow=(8, 10, 28),
+        shadow_offset=(1, 2),
+    )
+    draw_text(
+        surface,
+        f"BEST SCORE  {max(score, high_score):06d}",
+        get_font(19, bold=True),
+        COLORS["hud_accent"],
+        (center_x, 310),
         anchor="center",
         shadow=(8, 10, 28),
         shadow_offset=(1, 2),
@@ -401,7 +436,7 @@ def draw_game_over(
         "R  -  TRY AGAIN",
         get_font(30, bold=True),
         _pulse_color(time),
-        (center_x, 350),
+        (center_x, 358),
         anchor="center",
         shadow=(8, 10, 28),
         shadow_offset=(2, 2),
@@ -411,7 +446,7 @@ def draw_game_over(
         "ENTER  -  MAIN MENU",
         get_font(21, bold=True),
         COLORS["white"],
-        (center_x, 398),
+        (center_x, 404),
         anchor="center",
         shadow=(8, 10, 28),
         shadow_offset=(2, 2),
