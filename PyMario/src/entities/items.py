@@ -16,8 +16,8 @@ from config import (
 from src.engine.physics import (
     aabb_overlap,
     apply_gravity,
-    is_standing,
     move_and_collide,
+    settle_on_ground,
 )
 from src.entities.base import Entity
 
@@ -282,7 +282,7 @@ class Mushroom(Entity):
             self.vx = -abs(MUSHROOM_SPEED)
         elif info.hit_left:
             self.vx = abs(MUSHROOM_SPEED)
-        self.on_ground = info.hit_bottom or is_standing(self, tilemap)
+        self.on_ground = info.hit_bottom or settle_on_ground(self, tilemap)
         if self.y > tilemap.pixel_height + 96:
             self.alive = False
             self.vx = 0.0

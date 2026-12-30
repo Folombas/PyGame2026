@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import unittest
+from unittest import mock
 
 import pygame
 
@@ -170,6 +171,26 @@ class GameTests(unittest.TestCase):
                     break
             self.assertTrue(game.player.on_ground)
             self.assertAlmostEqual(game.player.y, ground_y)
+
+    def test_jump_plays_sound_and_fast_tap_is_not_instantly_cut(self) -> None:
+        game = self.start()
+        assert game.player is not None
+        game.update(1 / 60)  # settle on the floor
+        self.assertTrue(game.player.on_ground)
+        with mock.patch.object(
+            game.sound, "play", wraps=game.sound.play
+        ) as play:
+            self.press(pygame.K_SPACE)
+            self.release(pygame.K_SPACE)  # tapped and released within one frame
+            game.update(1 / 60)
+            self.assertEqual(game.player.vy, PLAYER_JUMP_SPEED)
+            play.assert_any_call("jump")
+            game.update(1 / 60)
+            self.assertAlmostEqual(
+                game.player.vy,
+                PLAYER_JUMP_SPEED * JUMP_CUT_MULTIPLIER,
+                places=6,
+            )
 
     def test_quit_events_stop_the_game(self) -> None:
         game = self.game

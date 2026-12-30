@@ -13,6 +13,7 @@ from src.engine.physics import (
     is_near_ledge,
     is_standing,
     move_and_collide,
+    settle_on_ground,
 )
 from src.entities.base import Entity
 from src.world.tilemap import TileMap
@@ -200,6 +201,18 @@ class PhysicsTests(unittest.TestCase):
         # A body overhanging the edge is still supported by its overlapping part.
         overhanging = _body(56.0, 104.0)
         self.assertTrue(is_standing(overhanging, self.tilemap))
+
+    def test_settle_on_ground_snaps_body_flush_to_surface(self) -> None:
+        # A body resting 1.1 px above the floor tile is within tolerance.
+        hovering = _body(70.0, 102.9, vy=120.0)
+        self.assertTrue(is_standing(hovering, self.tilemap))
+        self.assertTrue(settle_on_ground(hovering, self.tilemap))
+        self.assertEqual(hovering.y, 104.0)
+        self.assertEqual(hovering.vy, 0.0)
+        # Airborne bodies are reported as unsupported and left untouched.
+        airborne = _body(70.0, 80.0, vy=50.0)
+        self.assertFalse(settle_on_ground(airborne, self.tilemap))
+        self.assertEqual((airborne.y, airborne.vy), (80.0, 50.0))
 
     def test_is_near_ledge_detects_platform_edges(self) -> None:
         safe = _body(110.0, 104.0)

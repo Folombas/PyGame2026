@@ -28,8 +28,8 @@ from config import (
 from src.engine.physics import (
     CollisionInfo,
     TileHit,
-    is_standing,
     move_and_collide,
+    settle_on_ground,
 )
 from src.entities.base import Entity
 
@@ -239,6 +239,7 @@ class Player(Entity):
         self.prev_bottom: float = self.y + self.height
         self.head_bumps: list[TileHit] = []
         self.last_collision: CollisionInfo = CollisionInfo()
+        self.jumped_this_frame: bool = False
 
     @property
     def power_state(self) -> str:
@@ -298,6 +299,7 @@ class Player(Entity):
         self.on_ground = False
         self.coyote_timer = 0.0
         self.jump_buffer_timer = 0.0
+        self.jumped_this_frame = True
         return True
 
     def update(
@@ -305,6 +307,7 @@ class Player(Entity):
     ) -> None:
         """Simulate one frame of input, jump logic and tile collisions."""
         self.head_bumps = []
+        self.jumped_this_frame = False
         self.prev_bottom = self.y + self.height
         if dt <= 0.0:
             return
@@ -348,12 +351,14 @@ class Player(Entity):
         jumped = self._try_jump()
 
         # Releasing jump early clips upward velocity for a variable jump height.
-        if not player_input.jump_held and self.vy < JUMP_CUT_VELOCITY:
+        # Do not cut on the very frame the jump starts: a very fast tap between
+        # two simulation steps must still give a minimum hop over one tile.
+        if not player_input.jump_held and not jumped and self.vy < JUMP_CUT_VELOCITY:
             self.vy = JUMP_CUT_VELOCITY
 
         self.last_collision = move_and_collide(self, tilemap, dt)
         info = self.last_collision
-        self.on_ground = info.hit_bottom or is_standing(self, tilemap)
+        self.on_ground = info.hit_bottom or settle_on_ground(self, tilemap)
         if info.hit_top:
             self.head_bumps = list(info.top_tiles)
         if self.on_ground:

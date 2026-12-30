@@ -8,6 +8,7 @@ import pygame
 
 from config import (
     COYOTE_TIME,
+    JUMP_CUT_MULTIPLIER,
     HOPPER_JUMP_INTERVAL,
     INVULNERABILITY_TIME,
     MUSHROOM_EMERGE_TIME,
@@ -110,8 +111,30 @@ class PlayerTests(unittest.TestCase):
         )
         self.assertEqual(player.vy, PLAYER_JUMP_SPEED)
         player.update(dt, PlayerInput(jump_held=False), self.tilemap)
-        expected_cut = PLAYER_JUMP_SPEED * 0.42
+        expected_cut = PLAYER_JUMP_SPEED * JUMP_CUT_MULTIPLIER
         self.assertAlmostEqual(player.vy, expected_cut, places=6)
+
+    def test_fast_tap_jump_gets_minimum_height_before_cut(self) -> None:
+        player = Player(72.0, self.stand_y)
+        player.on_ground = True
+        dt = 1.0 / 60.0
+        # Press and release happen between two simulation steps.
+        player.update(
+            dt, PlayerInput(jump_pressed=True, jump_held=False), self.tilemap
+        )
+        self.assertTrue(player.jumped_this_frame)
+        self.assertEqual(player.vy, PLAYER_JUMP_SPEED)
+        start_y = self.stand_y
+        min_y = player.y
+        for _ in range(60):
+            player.update(dt, PlayerInput(), self.tilemap)
+            min_y = min(min_y, player.y)
+            if player.on_ground:
+                break
+        self.assertTrue(player.on_ground)
+        # At least a full tile of clearance, but much less than a held jump.
+        self.assertGreaterEqual(start_y - min_y, 40.0)
+        self.assertLess(start_y - min_y, 70.0)
 
     def test_coyote_time_allows_late_jump_but_expires(self) -> None:
         player = Player(72.0, self.stand_y)

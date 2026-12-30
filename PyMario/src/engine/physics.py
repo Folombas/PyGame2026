@@ -229,6 +229,30 @@ def is_standing(body: PhysicsBody, tilemap: "TileMap") -> bool:
     return _has_solid_in_bounds(tilemap, left, top, right, top + 1.5)
 
 
+def settle_on_ground(body: PhysicsBody, tilemap: "TileMap") -> bool:
+    """Return whether *body* is supported, snapping it flush to the surface.
+
+    A body landing within the :func:`is_standing` tolerance can otherwise rest
+    a fraction of a pixel above the tile until gravity closes the gap. Snapping
+    removes that one-pixel hover so grounded bodies always share the exact tile
+    surface coordinate.
+    """
+    if not is_standing(body, tilemap):
+        return False
+    size = tilemap.tile_size
+    bottom = body.y + body.height
+    row = math.floor((bottom + 1.49) / size)
+    tx_start = math.floor((body.x + 0.25) / size)
+    tx_end = math.floor((body.x + body.width - 0.25 - _EPSILON) / size)
+    for tx in range(tx_start, tx_end + 1):
+        if tilemap.is_solid(tx, row):
+            body.y = float(row * size - body.height)
+            if body.vy > 0.0:
+                body.vy = 0.0
+            break
+    return True
+
+
 def is_near_ledge(body: PhysicsBody, tilemap: "TileMap", direction: int) -> bool:
     """Check whether the platform ends just ahead of a patrolling body.
 

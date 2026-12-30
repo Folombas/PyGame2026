@@ -438,6 +438,8 @@ class Game:
         tilemap = self.tilemap
 
         player.update(dt, player_input, tilemap)
+        if player.jumped_this_frame:
+            self.sound.play("jump")
         # Keep the hero inside the horizontal limits of the level.
         max_x = float(tilemap.pixel_width - player.width)
         if player.x < 0.0:

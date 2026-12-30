@@ -18,8 +18,8 @@ from src.engine.physics import (
     CollisionInfo,
     apply_gravity,
     is_near_ledge,
-    is_standing,
     move_and_collide,
+    settle_on_ground,
 )
 from src.entities.base import Entity
 
@@ -252,7 +252,7 @@ class Goomba(Enemy):
         apply_gravity(self, dt)
         self.vx = self.direction * GOOMBA_SPEED
         self.last_collision = move_and_collide(self, tilemap, dt)
-        self.on_ground = self.last_collision.hit_bottom or is_standing(self, tilemap)
+        self.on_ground = self.last_collision.hit_bottom or settle_on_ground(self, tilemap)
         self._handle_patrol_collisions(tilemap)
         self.vx = self.direction * GOOMBA_SPEED
 
@@ -292,7 +292,7 @@ class Hopper(Enemy):
                 self.on_ground = False
         self.vx = self.direction * HOPPER_SPEED
         self.last_collision = move_and_collide(self, tilemap, dt)
-        self.on_ground = self.last_collision.hit_bottom or is_standing(self, tilemap)
+        self.on_ground = self.last_collision.hit_bottom or settle_on_ground(self, tilemap)
         self._handle_patrol_collisions(tilemap)
         self.vx = self.direction * HOPPER_SPEED
 
