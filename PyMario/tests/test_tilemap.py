@@ -116,6 +116,14 @@ class TileMapTests(unittest.TestCase):
         tilemap.update(-1.0)
         self.assertIn((3, 2), tilemap.bumps)
 
+    def test_is_bumping_tracks_bump_animation_window(self) -> None:
+        tilemap = TileMap(_BLOCK_ROWS)
+        self.assertFalse(tilemap.is_bumping(3, 2))
+        tilemap.hit_block(3, 2, False)
+        self.assertTrue(tilemap.is_bumping(3, 2))
+        tilemap.update(BLOCK_BUMP_TIME + 0.001)
+        self.assertFalse(tilemap.is_bumping(3, 2))
+
     def test_mushroom_block_becomes_used(self) -> None:
         tilemap = TileMap(_BLOCK_ROWS)
         self.assertEqual(tilemap.hit_block(4, 2, False), BlockHit(4, 2, "mushroom"))

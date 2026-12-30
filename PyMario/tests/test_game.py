@@ -17,6 +17,7 @@ from config import (
     MAX_LIVES,
     MUSHROOM_SCORE,
     PLAYER_JUMP_SPEED,
+    PLAYER_SMALL_SIZE,
     RESPAWN_INVULNERABILITY,
     SQUASH_TIME,
     START_LIVES,
@@ -30,6 +31,7 @@ from main import Game
 from src.entities.enemies import Goomba
 from src.entities.items import Coin, Debris, Mushroom, PoppingCoin
 from src.ui.menus import GameState
+from src.engine.physics import TileHit
 from src.world.levels import LEVELS
 from tests.helpers import init_pygame, key_event
 
@@ -359,6 +361,80 @@ class GameTests(unittest.TestCase):
         self.assertEqual(game.powerups, [])
         self.assertEqual(game.score, score_before + MUSHROOM_SCORE)
         self.assertTrue(game.player.is_big)
+
+    def test_block_bump_cooldown_ignores_rapid_rehit(self) -> None:
+        game = self.start()
+        game.enemies = []
+        game.coins_entities = []
+        game.powerups = []
+        game.effects = []
+        assert game.tilemap is not None and game.player is not None
+        tilemap = game.tilemap
+        tilemap.set_tile(12, 9, "U")
+        player = game.player
+        with mock.patch.object(game.sound, "play", wraps=game.sound.play) as play:
+            player.head_bumps = [TileHit(12, 9, "U")]
+            game._handle_head_bumps()
+            self.assertTrue(tilemap.is_bumping(12, 9))
+            remaining = tilemap.bumps[(12, 9)]
+            player.head_bumps = [TileHit(12, 9, "U")]
+            game._handle_head_bumps()
+        self.assertEqual(tilemap.bumps[(12, 9)], remaining)
+        bump_calls = [
+            call for call in play.call_args_list if call.args == ("bump",)
+        ]
+        self.assertEqual(len(bump_calls), 1)
+
+    def test_mushroom_under_low_ceiling_does_not_clip_player(self) -> None:
+        game = self.start()
+        game.enemies = []
+        game.coins_entities = []
+        game.powerups = []
+        game.effects = []
+        assert game.tilemap is not None and game.player is not None
+        tilemap = game.tilemap
+        player = game.player
+        floor_top = 13 * TILE_SIZE
+        tx = tilemap.player_spawn[0]
+        tilemap.set_tile(tx, 11, "#")
+        player.x = tx * TILE_SIZE + (TILE_SIZE - player.width) / 2.0
+        player.y = float(floor_top - player.height)
+        player.vx = 0.0
+        player.vy = 0.0
+        player.on_ground = True
+        score_before = game.score
+        game.powerups = [Mushroom(player.x, player.y)]
+
+        game.update(1 / 60)
+
+        self.assertEqual(game.score, score_before + MUSHROOM_SCORE)
+        self.assertEqual(game.powerups, [])
+        self.assertFalse(player.is_big)
+        self.assertEqual((player.width, player.height), PLAYER_SMALL_SIZE)
+        self.assertAlmostEqual(player.bottom, floor_top)
+        self.assertGreaterEqual(player.y, 12 * TILE_SIZE)
+
+        # Once there is headroom again the same pickup grows normally.
+        tilemap.set_tile(tx, 11, " ")
+        game.powerups = [Mushroom(player.x, player.y)]
+        game.update(1 / 60)
+        self.assertTrue(player.is_big)
+        self.assertAlmostEqual(player.bottom, floor_top)
+
+    def test_level_completion_bonus_is_awarded_only_once(self) -> None:
+        game = self.start()
+        game.enemies = []
+        game.coins_entities = []
+        game.score = 0
+        game.time_left = 50.0
+        game._complete_level()
+        expected = LEVEL_CLEAR_BONUS + 50 * TIME_BONUS_PER_SECOND
+        self.assertEqual(game.score, expected)
+        self.assertIs(game.state, GameState.LEVEL_COMPLETE)
+
+        game._complete_level()
+        self.assertEqual(game.score, expected)
+        self.assertIs(game.state, GameState.LEVEL_COMPLETE)
 
     def test_stomp_damage_and_respawn(self) -> None:
         game = self.start()

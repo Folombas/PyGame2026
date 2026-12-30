@@ -365,6 +365,11 @@ class Game:
             if position in processed:
                 continue
             processed.add(position)
+            # Ignore rapid re-hits while the block is still bumping: this
+            # keeps bump sound/animation timing stable and prevents repeated
+            # reactions from a single jump under a low ceiling.
+            if self.tilemap.is_bumping(tile_hit.tx, tile_hit.ty):
+                continue
             result = self.tilemap.hit_block(
                 tile_hit.tx, tile_hit.ty, self.player.is_big
             )

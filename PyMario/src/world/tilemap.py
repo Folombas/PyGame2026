@@ -313,6 +313,10 @@ class TileMap:
         """Remaining bump-animation time for hit blocks (read-only use)."""
         return self._bumps
 
+    def is_bumping(self, tx: int, ty: int) -> bool:
+        """Whether the block at grid coordinates is mid bump animation."""
+        return (tx, ty) in self._bumps
+
     def get(self, tx: int, ty: int) -> str:
         """Return the tile character at grid coordinates, or a space if outside."""
         if 0 <= tx < self.width and 0 <= ty < self.height:
