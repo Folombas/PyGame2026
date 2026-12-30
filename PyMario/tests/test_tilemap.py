@@ -73,8 +73,9 @@ class TileMapTests(unittest.TestCase):
         self.assertEqual(tilemap.get(6, 3), "F")
         self.assertFalse(tilemap.is_solid(6, 3))
         self.assertIsNotNone(tilemap.finish_rect)
+        # The goal band starts at the top of the map so it cannot be jumped over.
         self.assertEqual(
-            tilemap.finish_rect, pygame.Rect(225, 3 * TILE_SIZE, 18, TILE_SIZE)
+            tilemap.finish_rect, pygame.Rect(225, 0, 18, 4 * TILE_SIZE)
         )
         self.assertIsNone(TileMap(("S  ", "###")).finish_rect)
 

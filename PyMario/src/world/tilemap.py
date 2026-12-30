@@ -289,11 +289,13 @@ class TileMap:
         min_y = min(y for _, y in flag_cells)
         max_y = max(y for _, y in flag_cells)
         center_x = ((min_x + max_x + 1) * size) // 2
+        # The trigger spans the full height of the level so a player who jumps
+        # high over the flagpole still touches the goal band.
         return pygame.Rect(
             center_x - size // 4,
-            min_y * size,
+            0,
             max(12, size // 2),
-            (max_y - min_y + 1) * size,
+            (max_y + 1) * size,
         )
 
     @property
