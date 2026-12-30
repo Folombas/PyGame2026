@@ -7,7 +7,10 @@ GAME_TITLE: str = "PyMario"
 WINDOW_WIDTH: int = 960
 WINDOW_HEIGHT: int = 540
 FPS: int = 60
+FIXED_DT: float = 1.0 / 60.0
 MAX_DT: float = 1.0 / 30.0
+MAX_FRAME_TIME: float = 0.25
+MAX_STEPS_PER_FRAME: int = 5
 TILE_SIZE: int = 36
 
 # Game rules

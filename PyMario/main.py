@@ -14,11 +14,14 @@ from config import (
     CAMERA_LOOK_AHEAD,
     COINS_FOR_EXTRA_LIFE,
     COIN_SCORE,
+    FIXED_DT,
     FPS,
     GAME_TITLE,
     LEVEL_CLEAR_BONUS,
     MAX_DT,
+    MAX_FRAME_TIME,
     MAX_LIVES,
+    MAX_STEPS_PER_FRAME,
     MUSHROOM_SCORE,
     PLAYER_SMALL_SIZE,
     RESPAWN_INVULNERABILITY,
@@ -74,9 +77,15 @@ class Game:
         )
         pygame.init()
         if screen is None:
-            self.screen = pygame.display.set_mode(
-                (WINDOW_WIDTH, WINDOW_HEIGHT)
-            )
+            try:
+                self.screen = pygame.display.set_mode(
+                    (WINDOW_WIDTH, WINDOW_HEIGHT), vsync=1
+                )
+            except pygame.error:
+                # Drivers without vsync support still get a normal window.
+                self.screen = pygame.display.set_mode(
+                    (WINDOW_WIDTH, WINDOW_HEIGHT)
+                )
             pygame.display.set_caption(GAME_TITLE)
         else:
             self.screen = screen
@@ -87,6 +96,7 @@ class Game:
         self.sound = SoundManager(enabled=sound_enabled)
         self.hud = HUD()
         self.running = True
+        self.accumulator = 0.0
 
         self.state = GameState.MENU
         self.menu_time = 0.0
@@ -483,6 +493,29 @@ class Game:
         if self.state is GameState.PLAYING:
             self._update_playing(dt)
 
+    def advance(self, frame_dt: float) -> int:
+        """Feed a rendered frame's duration into the fixed-step accumulator.
+
+        Physics and gameplay always run in ``FIXED_DT`` (60 Hz) increments so
+        behaviour does not depend on the monitor refresh rate. Long hitches are
+        clamped and capped to avoid a spiral of death. Returns the number of
+        simulation steps performed.
+        """
+        frame_dt = max(0.0, min(frame_dt, MAX_FRAME_TIME))
+        self.accumulator += frame_dt
+        steps = 0
+        while (
+            self.accumulator >= FIXED_DT
+            and steps < MAX_STEPS_PER_FRAME
+        ):
+            self.update(FIXED_DT)
+            self.accumulator -= FIXED_DT
+            steps += 1
+        if steps == MAX_STEPS_PER_FRAME and self.accumulator >= FIXED_DT:
+            # Drop leftover backlog after a long stall; keep the fraction.
+            self.accumulator %= FIXED_DT
+        return steps
+
     # ------------------------------------------------------------------
     # Rendering and main loop
     # ------------------------------------------------------------------
@@ -569,16 +602,18 @@ class Game:
             )
 
     def run(self) -> None:
-        """Run the event/update/render loop at the target FPS."""
+        """Run the capped event/update/render loop with fixed 60 Hz steps."""
+        self.accumulator = 0.0
         while self.running:
-            dt = min(self.clock.tick(FPS) / 1000.0, MAX_DT)
+            frame_dt = self.clock.tick(FPS) / 1000.0
             for event in pygame.event.get():
                 self.handle_event(event)
             if not self.running:
                 break
-            self.update(dt)
+            self.advance(frame_dt)
             self.draw()
             pygame.display.flip()
+        self.sound.stop_all()
         pygame.quit()
 
 
