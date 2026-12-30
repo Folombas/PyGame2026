@@ -6,6 +6,8 @@ from functools import lru_cache
 
 import pygame
 
+from src.assets import load_font
+
 _FONT_PATHS = "dejavusans,liberationsans,notosans,arial"
 _FONT_CACHE: dict[tuple[int, bool], pygame.font.Font] = {}
 
@@ -25,14 +27,11 @@ def get_font(size: int, bold: bool = False) -> pygame.font.Font:
     if cached is not None:
         return cached
 
-    if not pygame.font.get_init():
-        pygame.font.init()
-    path = pygame.font.match_font(_FONT_PATHS, bold=bold)
-    if path:
-        font = pygame.font.Font(path, size)
-    else:
-        font = pygame.font.Font(None, size)
-    font.set_bold(bold)
+    try:
+        path = pygame.font.match_font(_FONT_PATHS, bold=bold)
+    except (pygame.error, OSError):
+        path = None
+    font = load_font(path, size, bold=bold, fallback_names=_FONT_PATHS)
     _FONT_CACHE[key] = font
     return font
 
