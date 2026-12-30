@@ -29,6 +29,7 @@ from src.engine.physics import (
     CollisionInfo,
     TileHit,
     move_and_collide,
+    rect_overlaps_solid,
     settle_on_ground,
 )
 from src.entities.base import Entity
@@ -246,16 +247,41 @@ class Player(Entity):
         """Return ``"big"`` for super state and ``"small"`` otherwise."""
         return "big" if self.is_big else "small"
 
-    def grow(self) -> bool:
-        """Switch from small to big while keeping the feet in place."""
+    def grow(self, tilemap: "TileMap | None" = None) -> bool:
+        """Switch from small to big while keeping the feet in place.
+
+        When *tilemap* is supplied, the larger body is checked for headroom
+        and wall clearance first. If there is not enough room (for example
+        under a low ceiling), the player stays small and ``False`` is returned
+        instead of clipping into solid tiles.
+        """
         if self.is_big:
             return False
         bottom = self.y + self.height
         center_x = self.centerx
+        new_width, new_height = PLAYER_BIG_SIZE
+        new_y = bottom - new_height
+        new_x = center_x - new_width * 0.5
+        if tilemap is not None:
+            max_shift = max(0, int(new_width - self.width))
+            offsets = [0.0]
+            for distance in range(1, max_shift + 1):
+                offsets.extend((-float(distance), float(distance)))
+            placed_x: float | None = None
+            for offset in offsets:
+                candidate_x = new_x + offset
+                if not rect_overlaps_solid(
+                    tilemap, candidate_x, new_y, new_width, new_height
+                ):
+                    placed_x = candidate_x
+                    break
+            if placed_x is None:
+                return False
+            new_x = placed_x
         self.is_big = True
-        self.width, self.height = PLAYER_BIG_SIZE
-        self.x = center_x - self.width * 0.5
-        self.y = bottom - self.height
+        self.width, self.height = new_width, new_height
+        self.x = new_x
+        self.y = new_y
         return True
 
     def shrink(self) -> bool:

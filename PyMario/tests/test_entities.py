@@ -242,6 +242,56 @@ class PlayerTests(unittest.TestCase):
         invulnerable.update(0.2, PlayerInput(), self.tilemap)
         self.assertAlmostEqual(invulnerable.invulnerable_timer, 0.3)
 
+    def test_grow_checks_headroom_under_low_ceiling(self) -> None:
+        tilemap = flat_tilemap(width=20, height=7, blocks={(2, 3): "#"})
+        player = Player(72.0, self.stand_y)
+        self.assertGreaterEqual(player.y, 4 * TILE_SIZE)
+        self.assertFalse(player.grow(tilemap))
+        self.assertFalse(player.is_big)
+        self.assertEqual((player.width, player.height), PLAYER_SMALL_SIZE)
+        self.assertEqual((player.x, player.y), (72.0, self.stand_y))
+
+        tilemap.set_tile(2, 3, " ")
+        self.assertTrue(player.grow(tilemap))
+        self.assertTrue(player.is_big)
+        self.assertEqual((player.width, player.height), PLAYER_BIG_SIZE)
+        self.assertAlmostEqual(player.bottom, self.floor_top)
+
+    def test_grow_nudges_clear_of_wall_when_possible(self) -> None:
+        tilemap = flat_tilemap(width=20, height=7, blocks={(1, 3): "#"})
+        player = Player(72.0, self.stand_y)  # flush against the wall's right edge
+        self.assertTrue(player.grow(tilemap))
+        self.assertTrue(player.is_big)
+        self.assertEqual(player.x, 72.0)
+        self.assertAlmostEqual(player.bottom, self.floor_top)
+
+    def test_jump_under_low_ceiling_never_clips_through(self) -> None:
+        tilemap = flat_tilemap(width=20, height=7, blocks={(2, 3): "#"})
+        player = Player(72.0, self.stand_y)
+        player.on_ground = True
+        player.update(
+            1 / 60, PlayerInput(jump_pressed=True, jump_held=True), tilemap
+        )
+        ceiling_bottom = 4 * TILE_SIZE
+        for _ in range(30):
+            player.update(1 / 60, PlayerInput(jump_held=True), tilemap)
+            self.assertGreaterEqual(player.y, ceiling_bottom - 1e-6)
+
+    def test_air_jump_press_does_not_double_jump(self) -> None:
+        player = Player(72.0, self.stand_y)
+        player.on_ground = True
+        dt = 1 / 60
+        player.update(dt, PlayerInput(jump_pressed=True, jump_held=True), self.tilemap)
+        self.assertTrue(player.jumped_this_frame)
+        self.assertEqual(player.vy, PLAYER_JUMP_SPEED)
+        for _ in range(10):
+            player.update(dt, PlayerInput(jump_held=True), self.tilemap)
+        vy_before = player.vy
+        player.update(dt, PlayerInput(jump_pressed=True, jump_held=True), self.tilemap)
+        self.assertFalse(player.jumped_this_frame)
+        self.assertGreater(player.jump_buffer_timer, 0.0)
+        self.assertGreater(player.vy, vy_before)
+
     def test_stomp_bounce_respects_held_jump(self) -> None:
         player = Player(72.0, self.stand_y)
         player.coyote_timer = 0.5

@@ -221,6 +221,21 @@ def _has_solid_in_bounds(
     return False
 
 
+def rect_overlaps_solid(
+    tilemap: "TileMap",
+    left: float,
+    top: float,
+    width: float,
+    height: float,
+) -> bool:
+    """Return ``True`` when a float rectangle overlaps any solid tile.
+
+    Touching a solid tile boundary is not considered an overlap, matching the
+    rest of the collision helpers. Used for safe body resize checks.
+    """
+    return _has_solid_in_bounds(tilemap, left, top, left + width, top + height)
+
+
 def is_standing(body: PhysicsBody, tilemap: "TileMap") -> bool:
     """Return ``True`` if a solid tile is directly beneath *body*."""
     left = body.x + 0.25
@@ -235,8 +250,10 @@ def settle_on_ground(body: PhysicsBody, tilemap: "TileMap") -> bool:
     A body landing within the :func:`is_standing` tolerance can otherwise rest
     a fraction of a pixel above the tile until gravity closes the gap. Snapping
     removes that one-pixel hover so grounded bodies always share the exact tile
-    surface coordinate.
+    surface coordinate. Bodies moving upward are never pulled back down.
     """
+    if body.vy < 0.0:
+        return False
     if not is_standing(body, tilemap):
         return False
     size = tilemap.tile_size

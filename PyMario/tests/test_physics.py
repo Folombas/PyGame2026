@@ -214,6 +214,14 @@ class PhysicsTests(unittest.TestCase):
         self.assertFalse(settle_on_ground(airborne, self.tilemap))
         self.assertEqual((airborne.y, airborne.vy), (80.0, 50.0))
 
+    def test_settle_on_ground_does_not_pull_rising_body_down(self) -> None:
+        # A body moving upward while still inside the support tolerance must
+        # keep rising instead of being snapped back onto the floor.
+        rising = _body(70.0, 103.0, vy=-120.0)
+        self.assertTrue(is_standing(rising, self.tilemap))
+        self.assertFalse(settle_on_ground(rising, self.tilemap))
+        self.assertEqual((rising.y, rising.vy), (103.0, -120.0))
+
     def test_is_near_ledge_detects_platform_edges(self) -> None:
         safe = _body(110.0, 104.0)
         self.assertFalse(is_near_ledge(safe, self.tilemap, 1))

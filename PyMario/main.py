@@ -386,7 +386,7 @@ class Game:
             if not powerup.alive:
                 continue
             if powerup.try_collect(self.player.rect):
-                self.player.grow()
+                self.player.grow(self.tilemap)
                 self.score += MUSHROOM_SCORE
                 self.sound.play("powerup")
             else:
