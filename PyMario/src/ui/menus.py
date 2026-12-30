@@ -47,14 +47,31 @@ def _pulse_color(
     return _lerp_color(low, high, factor)
 
 
+_DIM_CACHE: dict[tuple[tuple[int, int], tuple[int, int, int], int], pygame.Surface] = {}
+_PANEL_CACHE: dict[
+    tuple[tuple[int, int], tuple[int, int, int], tuple[int, int, int, int]],
+    pygame.Surface,
+] = {}
+_OVERLAY_CACHE_LIMIT = 24
+
+
 def _dim(
     surface: pygame.Surface,
     color: tuple[int, int, int] = (6, 8, 24),
     alpha: int = 145,
 ) -> None:
-    """Darken the current frame behind a modal overlay."""
-    overlay = pygame.Surface(surface.get_size(), pygame.SRCALPHA)
-    overlay.fill((*color, alpha))
+    """Darken the current frame behind a modal overlay (cached per style)."""
+    size = surface.get_size()
+    key = (size, color, alpha)
+    overlay = _DIM_CACHE.get(key)
+    if overlay is None:
+        if len(_DIM_CACHE) >= _OVERLAY_CACHE_LIMIT:
+            _DIM_CACHE.clear()
+        overlay = pygame.Surface(size, pygame.SRCALPHA)
+        overlay.fill((*color, alpha))
+        if pygame.display.get_surface() is not None:
+            overlay = overlay.convert_alpha()
+        _DIM_CACHE[key] = overlay
     surface.blit(overlay, (0, 0))
 
 
@@ -64,18 +81,26 @@ def _panel(
     border: tuple[int, int, int],
     fill: tuple[int, int, int, int] = (16, 22, 52, 232),
 ) -> None:
-    """Draw a framed translucent dialog panel."""
-    panel = pygame.Surface(rect.size, pygame.SRCALPHA)
-    rect_local = panel.get_rect()
-    panel.fill(fill)
-    pygame.draw.rect(panel, (7, 9, 24, 245), rect_local, 6)
-    pygame.draw.rect(panel, border, rect_local, 3)
-    pygame.draw.rect(
-        panel,
-        (255, 255, 255, 26),
-        rect_local.inflate(-18, -18),
-        1,
-    )
+    """Draw a framed translucent dialog panel (cached by size and colours)."""
+    key = (rect.size, border, fill)
+    panel = _PANEL_CACHE.get(key)
+    if panel is None:
+        if len(_PANEL_CACHE) >= _OVERLAY_CACHE_LIMIT:
+            _PANEL_CACHE.clear()
+        panel = pygame.Surface(rect.size, pygame.SRCALPHA)
+        rect_local = panel.get_rect()
+        panel.fill(fill)
+        pygame.draw.rect(panel, (7, 9, 24, 245), rect_local, 6)
+        pygame.draw.rect(panel, border, rect_local, 3)
+        pygame.draw.rect(
+            panel,
+            (255, 255, 255, 26),
+            rect_local.inflate(-18, -18),
+            1,
+        )
+        if pygame.display.get_surface() is not None:
+            panel = panel.convert_alpha()
+        _PANEL_CACHE[key] = panel
     surface.blit(panel, rect.topleft)
 
 

@@ -2,10 +2,20 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
+
 import pygame
 
 _FONT_PATHS = "dejavusans,liberationsans,notosans,arial"
 _FONT_CACHE: dict[tuple[int, bool], pygame.font.Font] = {}
+
+
+@lru_cache(maxsize=1024)
+def _render_text(
+    font: pygame.font.Font, text: str, color: tuple[int, int, int]
+) -> pygame.Surface:
+    """Render *text* once and reuse the surface for identical requests."""
+    return font.render(text, True, color)
 
 
 def get_font(size: int, bold: bool = False) -> pygame.font.Font:
@@ -39,11 +49,11 @@ def draw_text(
     shadow_offset: tuple[int, int] = (2, 2),
 ) -> pygame.Rect:
     """Render *text* with an optional drop shadow and return its rect."""
-    image = font.render(text, True, color)
+    image = _render_text(font, text, tuple(color))
     rect = image.get_rect()
     setattr(rect, anchor, position)
     if shadow is not None:
-        shadow_image = font.render(text, True, shadow)
+        shadow_image = _render_text(font, text, tuple(shadow))
         surface.blit(shadow_image, rect.move(*shadow_offset))
     surface.blit(image, rect)
     return rect

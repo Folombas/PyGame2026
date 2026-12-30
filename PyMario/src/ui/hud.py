@@ -23,6 +23,19 @@ class HUD:
         self._label_font = get_font(13, bold=True)
         self._value_font = get_font(22, bold=True)
         self._name_font = get_font(18, bold=True)
+        # The translucent top bar is static, so build it once and reuse it.
+        bar = pygame.Surface((WINDOW_WIDTH, _HUD_HEIGHT), pygame.SRCALPHA)
+        bar.fill(_PANEL_COLOR)
+        pygame.draw.line(
+            bar,
+            (255, 214, 76, 120),
+            (0, _HUD_HEIGHT - 2),
+            (WINDOW_WIDTH, _HUD_HEIGHT - 2),
+            2,
+        )
+        if pygame.display.get_surface() is not None:
+            bar = bar.convert_alpha()
+        self._bar = bar
 
     def _stat(
         self,
@@ -65,10 +78,7 @@ class HUD:
         power_state: str,
     ) -> None:
         """Render the HUD overlay at the top of the screen."""
-        bar = pygame.Surface((WINDOW_WIDTH, _HUD_HEIGHT), pygame.SRCALPHA)
-        bar.fill(_PANEL_COLOR)
-        pygame.draw.line(bar, (255, 214, 76, 120), (0, _HUD_HEIGHT - 2), (WINDOW_WIDTH, _HUD_HEIGHT - 2), 2)
-        surface.blit(bar, (0, 0))
+        surface.blit(self._bar, (0, 0))
 
         seconds = max(0, math.ceil(time_left))
         time_color = (255, 255, 255) if seconds > 30 else (255, 104, 92)
