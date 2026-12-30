@@ -214,6 +214,7 @@ class Game:
     def go_to_menu(self) -> None:
         """Return to the title screen."""
         self._sync_high_score(persist=True)
+        self.sound.stop_all()
         self._change_state(GameState.MENU)
 
     def _next_level(self) -> None:
@@ -267,6 +268,9 @@ class Game:
             return
 
         key = event.key
+        if key == pygame.K_m:
+            self.sound.toggle_mute()
+            return
         self._held_keys.add(key)
         if key in _JUMP_KEYS:
             self._jump_queued = True
@@ -278,6 +282,7 @@ class Game:
                 self.running = False
         elif self.state is GameState.PLAYING:
             if key in _PAUSE_KEYS:
+                self.sound.stop_all()
                 self._change_state(GameState.PAUSED)
             elif key == pygame.K_r:
                 self.restart_level()
@@ -607,12 +612,17 @@ class Game:
                 self.screen,
                 self.menu_time,
                 high_score=self.high_score,
+                sound_muted=self.sound.muted,
             )
             return
 
         self._draw_world()
         if self.state is GameState.PAUSED:
-            draw_pause(self.screen, self.state_timer)
+            draw_pause(
+                self.screen,
+                self.state_timer,
+                sound_muted=self.sound.muted,
+            )
         elif self.state is GameState.LEVEL_COMPLETE:
             draw_level_complete(
                 self.screen,

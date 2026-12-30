@@ -256,6 +256,35 @@ class GameTests(unittest.TestCase):
             spawn_tx * TILE_SIZE + (TILE_SIZE - game.player.width) / 2.0,
         )
 
+    def test_mute_toggle_and_pause_stop_effects(self) -> None:
+        game = self.start()
+        self.assertFalse(game.sound.muted)
+        self.press(pygame.K_m)
+        self.assertTrue(game.sound.muted)
+        self.release(pygame.K_m)
+        game.draw()
+        self.press(pygame.K_m)
+        self.assertFalse(game.sound.muted)
+        self.release(pygame.K_m)
+
+        with mock.patch.object(game.sound, "stop_all") as stop_all:
+            self.press(pygame.K_p)
+            self.assertIs(game.state, GameState.PAUSED)
+            stop_all.assert_called_once_with()
+            self.press(pygame.K_m)
+            self.assertTrue(game.sound.muted)
+            game.draw()
+        self.release(pygame.K_m)
+        self.press(pygame.K_p)
+        self.release(pygame.K_p)
+        self.assertIs(game.state, GameState.PLAYING)
+
+        with mock.patch.object(game.sound, "stop_all") as stop_all:
+            game.go_to_menu()
+            stop_all.assert_called_once_with()
+            self.assertIs(game.state, GameState.MENU)
+            game.draw()
+
     def test_coin_pickup_and_extra_life(self) -> None:
         game = self.start()
         assert game.player is not None

@@ -134,7 +134,11 @@ def _title(
 
 
 def draw_main_menu(
-    surface: pygame.Surface, time: float, *, high_score: int = 0
+    surface: pygame.Surface,
+    time: float,
+    *,
+    high_score: int = 0,
+    sound_muted: bool = False,
 ) -> None:
     """Render the title screen with prompt, best score and control hints."""
     width, height = surface.get_size()
@@ -175,14 +179,14 @@ def draw_main_menu(
         shadow_offset=(3, 3),
     )
 
-    panel_rect = pygame.Rect(center_x - 310, 308, 620, 142)
+    panel_rect = pygame.Rect(center_x - 310, 300, 620, 160)
     _panel(surface, panel_rect, COLORS["yellow"])
     draw_text(
         surface,
         "CONTROLS",
         get_font(16, bold=True),
         COLORS["hud_accent"],
-        (center_x, 330),
+        (center_x, 323),
         anchor="center",
         shadow=(8, 10, 28),
         shadow_offset=(1, 1),
@@ -191,14 +195,16 @@ def draw_main_menu(
         "A / D  or  LEFT / RIGHT   -   MOVE",
         "SPACE / W / UP   -   JUMP",
         "P / ESC   -   PAUSE        R   -   RESTART LEVEL",
+        f"M   -   SOUND {'OFF' if sound_muted else 'ON'}",
     )
     for index, line in enumerate(lines):
+        is_sound_line = index == len(lines) - 1
         draw_text(
             surface,
             line,
-            get_font(19, bold=True),
-            COLORS["white"],
-            (center_x, 362 + index * 29),
+            get_font(18 if is_sound_line else 19, bold=True),
+            (190, 205, 230) if is_sound_line else COLORS["white"],
+            (center_x, 355 + index * 26),
             anchor="center",
             shadow=(8, 10, 28),
             shadow_offset=(1, 2),
@@ -226,21 +232,26 @@ def draw_main_menu(
     )
 
 
-def draw_pause(surface: pygame.Surface, time: float) -> None:
+def draw_pause(
+    surface: pygame.Surface,
+    time: float,
+    *,
+    sound_muted: bool = False,
+) -> None:
     """Render the pause overlay on top of the frozen game world."""
     width = surface.get_width()
     center_x = width // 2
     _dim(surface)
-    panel_rect = pygame.Rect(center_x - 310, 148, 620, 246)
+    panel_rect = pygame.Rect(center_x - 310, 140, 620, 286)
     _panel(surface, panel_rect, COLORS["yellow"])
-    _title(surface, "PAUSED", (center_x, 204), 58, COLORS["yellow"])
+    _title(surface, "PAUSED", (center_x, 196), 58, COLORS["yellow"])
 
     draw_text(
         surface,
         "ENTER / P / ESC  -  RESUME",
         get_font(25, bold=True),
         _pulse_color(time),
-        (center_x, 276),
+        (center_x, 268),
         anchor="center",
         shadow=(8, 10, 28),
         shadow_offset=(2, 2),
@@ -250,7 +261,7 @@ def draw_pause(surface: pygame.Surface, time: float) -> None:
         "R  -  RESTART LEVEL",
         get_font(22, bold=True),
         COLORS["white"],
-        (center_x, 324),
+        (center_x, 316),
         anchor="center",
         shadow=(8, 10, 28),
         shadow_offset=(2, 2),
@@ -260,8 +271,18 @@ def draw_pause(surface: pygame.Surface, time: float) -> None:
         "Progress, score and lives are kept.",
         get_font(17),
         (204, 216, 244),
-        (center_x, 360),
+        (center_x, 352),
         anchor="center",
+    )
+    draw_text(
+        surface,
+        f"M  -  SOUND {'OFF' if sound_muted else 'ON'}",
+        get_font(19, bold=True),
+        (190, 205, 230),
+        (center_x, 392),
+        anchor="center",
+        shadow=(8, 10, 28),
+        shadow_offset=(1, 2),
     )
 
 

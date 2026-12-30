@@ -62,6 +62,33 @@ class SoundManagerTests(unittest.TestCase):
         manager.play("coin")
         manager.stop_all()
 
+    def test_mute_toggle_blocks_playback_and_stops_sounds(self) -> None:
+        manager = SoundManager(enabled=False)
+        sound = mock.Mock()
+        manager.enabled = True
+        manager._sounds["coin"] = sound
+        manager.play("coin")
+        sound.play.assert_called_once_with()
+
+        self.assertTrue(manager.toggle_mute())
+        sound.stop.assert_called()
+        sound.play.reset_mock()
+        manager.play("coin")
+        sound.play.assert_not_called()
+
+        self.assertFalse(manager.toggle_mute())
+        manager.play("coin")
+        sound.play.assert_called_once_with()
+
+    def test_mute_toggle_is_safe_when_audio_unavailable(self) -> None:
+        manager = SoundManager(enabled=False)
+        self.assertFalse(manager.available)
+        self.assertTrue(manager.toggle_mute())
+        self.assertTrue(manager.muted)
+        manager.play("coin")
+        manager.stop_all()
+        self.assertFalse(manager.toggle_mute())
+
     def test_synthesised_buffers_are_cached_between_managers(self) -> None:
         with mock.patch.object(sound_module, "_BUFFER_CACHE", {}):
             first = SoundManager(enabled=True)

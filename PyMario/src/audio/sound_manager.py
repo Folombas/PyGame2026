@@ -27,6 +27,7 @@ class SoundManager:
 
     def __init__(self, enabled: bool = True, volume: float = 0.55) -> None:
         self.enabled = enabled
+        self.muted = False
         self.volume = max(0.0, min(1.0, volume))
         self._sounds: dict[str, pygame.mixer.Sound] = {}
         self._sample_rate = AUDIO_SAMPLE_RATE
@@ -195,9 +196,20 @@ class SoundManager:
             except (pygame.error, OSError, ValueError):
                 continue
 
+    def set_muted(self, muted: bool) -> None:
+        """Mute or unmute effects, stopping any sound currently playing."""
+        self.muted = bool(muted)
+        if self.muted:
+            self.stop_all()
+
+    def toggle_mute(self) -> bool:
+        """Flip the master mute flag and return the new muted state."""
+        self.set_muted(not self.muted)
+        return self.muted
+
     def play(self, name: str) -> None:
         """Play a named effect if audio is available; ignore unknown names."""
-        if not self.enabled or not self._sounds:
+        if not self.enabled or self.muted or not self._sounds:
             return
         sound = self._sounds.get(name)
         if sound is not None:

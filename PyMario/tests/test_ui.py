@@ -140,6 +140,10 @@ class CachedRenderingTests(unittest.TestCase):
                 lives=2,
                 high_score=12345,
             )
+            menus.draw_main_menu(
+                self.surface, 0.5, high_score=12345, sound_muted=True
+            )
+            menus.draw_pause(self.surface, 0.5, sound_muted=True)
 
 
 if __name__ == "__main__":
