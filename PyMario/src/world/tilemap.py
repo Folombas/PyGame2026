@@ -13,11 +13,13 @@ from config import BLOCK_BUMP_TIME, COLORS, TILE_SIZE
 if TYPE_CHECKING:
     from src.engine.camera import Camera
 
-SOLID_CHARS: frozenset[str] = frozenset("#B?MU[]{}")
-TILE_CHARS: frozenset[str] = SOLID_CHARS | frozenset(" F")
+SOLID_CHARS: frozenset[str] = frozenset("#~B?MUP[]{}")
+TILE_CHARS: frozenset[str] = SOLID_CHARS | frozenset(" FCL")
 SPAWN_CHARS: frozenset[str] = frozenset("Sgho")
 ALL_CHARS: frozenset[str] = TILE_CHARS | SPAWN_CHARS
 ENEMY_MARKERS: dict[str, str] = {"g": "goomba", "h": "hopper"}
+HAZARD_CHARS: frozenset[str] = frozenset("C")
+CLIMBABLE_CHARS: frozenset[str] = frozenset("L")
 
 _QUESTION_GLYPH: tuple[str, ...] = (
     "01110",
@@ -71,20 +73,51 @@ def _new_surface(size: int) -> pygame.Surface:
     return surface
 
 
-def _build_ground_tile(size: int, top: bool) -> pygame.Surface:
-    """Build a grass-topped ground tile or a textured dirt fill tile."""
+def _theme_ground_palette(theme: str) -> dict[str, tuple[int, int, int]]:
+    """Return ground/top colours for the active level theme."""
+    if theme == "desert":
+        return {
+            "dirt": (214, 164, 96),
+            "dark": (154, 106, 58),
+            "light": (242, 202, 128),
+            "top_dark": (196, 142, 76),
+            "top": (236, 188, 112),
+            "top_light": (255, 224, 154),
+        }
+    if theme == "jungle":
+        return {
+            "dirt": (104, 72, 40),
+            "dark": (64, 42, 24),
+            "light": (140, 100, 58),
+            "top_dark": (16, 82, 44),
+            "top": (40, 146, 66),
+            "top_light": (124, 208, 92),
+        }
+    return {
+        "dirt": COLORS["dirt"],
+        "dark": COLORS["dirt_dark"],
+        "light": COLORS["dirt_light"],
+        "top_dark": COLORS["green_dark"],
+        "top": COLORS["green"],
+        "top_light": COLORS["green_light"],
+    }
+
+
+def _build_ground_tile(size: int, top: bool, theme: str = "day") -> pygame.Surface:
+    """Build a themed ground tile (topped or fill)."""
     surface = _new_surface(size)
     unit = size / 36.0
-    dirt = COLORS["dirt"]
-    dark = COLORS["dirt_dark"]
-    light = COLORS["dirt_light"]
+    palette = _theme_ground_palette(theme)
+    dirt = palette["dirt"]
+    dark = palette["dark"]
+    light = palette["light"]
     _pixel_rect(surface, dirt, (0, 0, 36, 36), unit)
     if top:
-        _pixel_rect(surface, COLORS["green_dark"], (0, 0, 36, 11), unit)
-        _pixel_rect(surface, COLORS["green"], (0, 0, 36, 8), unit)
-        _pixel_rect(surface, COLORS["green_light"], (0, 0, 36, 3), unit)
+        _pixel_rect(surface, palette["top_dark"], (0, 0, 36, 11), unit)
+        _pixel_rect(surface, palette["top"], (0, 0, 36, 8), unit)
+        _pixel_rect(surface, palette["top_light"], (0, 0, 36, 3), unit)
         for x in (4, 13, 22, 31):
-            _pixel_rect(surface, COLORS["green"], (x, 8, 5, 3), unit)
+            _pixel_rect(surface, palette["top"], (x, 8, 5, 3), unit)
     else:
         _pixel_rect(surface, dark, (0, 0, 36, 2), unit)
     for box, color in (
@@ -96,6 +129,119 @@ def _build_ground_tile(size: int, top: bool) -> pygame.Surface:
     ):
         _pixel_rect(surface, color, box, unit)
     _pixel_rect(surface, dark, (0, 34, 36, 2), unit)
+    return surface
+
+
+def _build_sand_tile(size: int, top: bool) -> pygame.Surface:
+    """Build a warm desert sand tile (rippled top or speckled fill)."""
+    surface = _new_surface(size)
+    unit = size / 36.0
+    base = (238, 198, 120)
+    dark = (200, 148, 78)
+    light = (255, 230, 162)
+    _pixel_rect(surface, base, (0, 0, 36, 36), unit)
+    if top:
+        _pixel_rect(surface, (252, 218, 138), (0, 0, 36, 10), unit)
+        _pixel_rect(surface, light, (0, 0, 36, 3), unit)
+        for x in (5, 16, 27):
+            _pixel_rect(surface, dark, (x, 3, 7, 2), unit)
+        for x in (2, 12, 24):
+            _pixel_rect(surface, dark, (x, 10, 4, 2), unit)
+    else:
+        _pixel_rect(surface, dark, (0, 0, 36, 2), unit)
+        _pixel_rect(surface, dark, (0, 34, 36, 2), unit)
+    for box, color in (
+        ((5, 17, 6, 3), dark),
+        ((22, 14, 5, 3), light),
+        ((14, 27, 7, 3), dark),
+        ((29, 24, 4, 3), light),
+    ):
+        _pixel_rect(surface, color, box, unit)
+    return surface
+
+
+def _build_cactus_tile(size: int) -> pygame.Surface:
+    """Build a spiky saguaro cactus hazard that fills the lower cell."""
+    surface = _new_surface(size)
+    unit = size / 36.0
+    dark = (34, 86, 44)
+    body = (66, 146, 64)
+    light = (128, 204, 96)
+    spine = (228, 240, 168)
+    # Main trunk.
+    _pixel_rect(surface, dark, (13, 8, 11, 28), unit)
+    _pixel_rect(surface, body, (15, 8, 7, 28), unit)
+    _pixel_rect(surface, light, (16, 10, 2, 24), unit)
+    # Left arm.
+    _pixel_rect(surface, dark, (5, 17, 9, 6), unit)
+    _pixel_rect(surface, dark, (5, 13, 5, 11), unit)
+    _pixel_rect(surface, body, (6, 14, 3, 8), unit)
+    _pixel_rect(surface, body, (7, 18, 7, 3), unit)
+    # Right arm.
+    _pixel_rect(surface, dark, (23, 21, 8, 6), unit)
+    _pixel_rect(surface, dark, (26, 16, 5, 12), unit)
+    _pixel_rect(surface, body, (27, 17, 3, 9), unit)
+    _pixel_rect(surface, body, (22, 22, 7, 3), unit)
+    # Spines and a bright flower on top.
+    for y in (12, 20, 28):
+        _pixel_rect(surface, spine, (11, y, 2, 2), unit)
+        _pixel_rect(surface, spine, (24, y + 2, 2, 2), unit)
+    _pixel_rect(surface, (255, 196, 84), (16, 4, 5, 4), unit)
+    _pixel_rect(surface, (255, 244, 190), (17, 5, 3, 2), unit)
+    return surface
+
+
+def _build_vine_tile(size: int) -> pygame.Surface:
+    """Build a climbable jungle vine with leaves spanning the cell."""
+    surface = _new_surface(size)
+    unit = size / 36.0
+    dark = (22, 86, 42)
+    body = (46, 142, 60)
+    leaf = (108, 196, 84)
+    # Central rope plus side tendrils.
+    _pixel_rect(surface, dark, (15, 0, 6, 36), unit)
+    _pixel_rect(surface, body, (17, 0, 2, 36), unit)
+    _pixel_rect(surface, dark, (8, 0, 2, 12), unit)
+    _pixel_rect(surface, dark, (26, 0, 2, 12), unit)
+    # Alternating leaf clusters.
+    for y, side in ((4, -1), (15, 1), (26, -1)):
+        lx = 8 if side < 0 else 19
+        _pixel_rect(surface, dark, (lx, y, 9, 6), unit)
+        _pixel_rect(surface, body, (lx + 1, y + 1, 7, 4), unit)
+        _pixel_rect(surface, leaf, (lx + 2, y + 1, 4, 2), unit)
+    return surface
+
+
+def _build_palm_tile(size: int, top: bool, bottom: bool) -> pygame.Surface:
+    """Build a solid palm trunk tile, with crown on top and flare at base."""
+    surface = _new_surface(size)
+    unit = size / 36.0
+    dark = (72, 46, 22)
+    trunk = (122, 84, 42)
+    light = (168, 122, 64)
+    leaf = (32, 116, 58)
+    leaf_light = (86, 176, 82)
+    # Trunk column.
+    left = 12 if top else 13
+    width = 12 if top else 10
+    _pixel_rect(surface, dark, (left, 0, width, 36), unit)
+    _pixel_rect(surface, trunk, (left + 2, 0, width - 4, 36), unit)
+    _pixel_rect(surface, light, (left + 3, 0, 2, 36), unit)
+    # Trunk rings.
+    for y in (8, 18, 28):
+        _pixel_rect(surface, dark, (left + 1, y, width - 2, 2), unit)
+    if bottom:
+        _pixel_rect(surface, dark, (9, 29, 18, 7), unit)
+        _pixel_rect(surface, trunk, (11, 30, 14, 5), unit)
+    if top:
+        # Crown of drooping fronds painted across the top of the cell.
+        _pixel_rect(surface, dark, (16, 5, 4, 8), unit)
+        for x, y in ((4, 2), (28, 2), (0, 8), (26, 8)):
+            _pixel_rect(surface, leaf, (x, y, 10, 5), unit)
+            _pixel_rect(surface, leaf_light, (x + 2, y, 5, 2), unit)
+        _pixel_rect(surface, leaf, (10, 2, 16, 7), unit)
+        _pixel_rect(surface, leaf_light, (13, 3, 10, 2), unit)
+        _pixel_rect(surface, (255, 214, 92), (15, 8, 6, 4), unit)
     return surface
 
 
@@ -174,31 +320,34 @@ def _build_used_tile(size: int) -> pygame.Surface:
     return surface
 
 
-def _build_pipe_left(size: int, top: bool) -> pygame.Surface:
+def _build_pipe_left(size: int, top: bool, theme: str = "day") -> pygame.Surface:
     """Build the left half of a vertical pipe (rim or body)."""
     surface = _new_surface(size)
     unit = size / 36.0
-    dark = (18, 86, 36)
-    green = (52, 168, 64)
-    light = (132, 224, 104)
+    if theme == "desert":
+        dark, green, light, shade = (128, 66, 40), (198, 108, 64), (242, 170, 112), (160, 82, 46)
+    elif theme == "jungle":
+        dark, green, light, shade = (16, 78, 52), (44, 146, 86), (118, 212, 128), (28, 112, 70)
+    else:
+        dark, green, light, shade = (18, 86, 36), (52, 168, 64), (132, 224, 104), (36, 132, 52)
     if not top:
         _pixel_rect(surface, dark, (4, 0, 32, 36), unit)
         _pixel_rect(surface, green, (7, 0, 27, 36), unit)
         _pixel_rect(surface, light, (10, 0, 6, 36), unit)
-        _pixel_rect(surface, (36, 132, 52), (31, 0, 4, 36), unit)
+        _pixel_rect(surface, shade, (31, 0, 4, 36), unit)
         return surface
 
     # Body continues below the wider rim.
     _pixel_rect(surface, dark, (4, 12, 32, 24), unit)
     _pixel_rect(surface, green, (7, 12, 27, 24), unit)
     _pixel_rect(surface, light, (10, 12, 6, 24), unit)
-    _pixel_rect(surface, (36, 132, 52), (31, 12, 4, 24), unit)
+    _pixel_rect(surface, shade, (31, 12, 4, 24), unit)
     # Rim.
     _pixel_rect(surface, dark, (0, 0, 36, 14), unit)
     _pixel_rect(surface, green, (2, 2, 34, 10), unit)
     _pixel_rect(surface, light, (5, 4, 6, 7), unit)
     _pixel_rect(surface, light, (13, 2, 20, 2), unit)
-    _pixel_rect(surface, (36, 132, 52), (2, 10, 34, 2), unit)
+    _pixel_rect(surface, shade, (2, 10, 34, 2), unit)
     return surface
 
 
@@ -230,7 +379,12 @@ def _build_flag_tile(size: int, top: bool, bottom: bool) -> pygame.Surface:
 class TileMap:
     """A grid of ASCII tiles with parsed spawn points and interactive blocks."""
 
-    def __init__(self, rows: Sequence[str], tile_size: int = TILE_SIZE) -> None:
+    def __init__(
+        self,
+        rows: Sequence[str],
+        tile_size: int = TILE_SIZE,
+        theme: str = "day",
+    ) -> None:
         if not rows:
             raise ValueError("A level must contain at least one row")
         width = len(rows[0])
@@ -241,6 +395,7 @@ class TileMap:
 
         self.rows: tuple[str, ...] = tuple(rows)
         self.tile_size = tile_size
+        self.theme: str = theme
         self.width = width
         self.height = len(rows)
         self._grid: list[list[str]] = [[" "] * width for _ in range(self.height)]
@@ -278,9 +433,40 @@ class TileMap:
         self.player_spawn: tuple[int, int] = player_spawn
         self.coin_positions: tuple[tuple[int, int], ...] = tuple(coin_positions)
         self.enemy_spawns: tuple[tuple[str, int, int], ...] = tuple(enemy_spawns)
+        self.hazard_positions: tuple[tuple[int, int], ...] = tuple(
+            (tx, ty)
+            for ty in range(self.height)
+            for tx in range(width)
+            if self._grid[ty][tx] in HAZARD_CHARS
+        )
+        self.climbable_positions: tuple[tuple[int, int], ...] = tuple(
+            (tx, ty)
+            for ty in range(self.height)
+            for tx in range(width)
+            if self._grid[ty][tx] in CLIMBABLE_CHARS
+        )
+        self.palm_positions: tuple[tuple[int, int], ...] = tuple(
+            (tx, ty)
+            for ty in range(self.height)
+            for tx in range(width)
+            if self._grid[ty][tx] == "P"
+        )
+        self.hazard_rects: tuple[pygame.Rect, ...] = tuple(
+            self._hazard_rect(tx, ty) for tx, ty in self.hazard_positions
+        )
         self.finish_rect: pygame.Rect | None = self._make_finish_rect(flag_cells)
         self._bumps: dict[tuple[int, int], float] = {}
         self._draw_grid: list[list[pygame.Surface | None]] | None = None
+
+    def _hazard_rect(self, tx: int, ty: int) -> pygame.Rect:
+        """Return the damaging contact box for a cactus cell."""
+        size = self.tile_size
+        return pygame.Rect(
+            tx * size + size // 5,
+            ty * size + size // 5,
+            max(4, size - 2 * (size // 5)),
+            max(4, size - size // 5),
+        )
 
     def _make_finish_rect(
         self, flag_cells: Sequence[tuple[int, int]]
@@ -331,6 +517,27 @@ class TileMap:
     def is_solid(self, tx: int, ty: int) -> bool:
         """Whether the tile at grid coordinates blocks movement."""
         return self.get(tx, ty) in SOLID_CHARS
+
+    def is_hazard(self, tx: int, ty: int) -> bool:
+        """Whether the tile at grid coordinates hurts on contact."""
+        return self.get(tx, ty) in HAZARD_CHARS
+
+    def is_climbable(self, tx: int, ty: int) -> bool:
+        """Whether the tile at grid coordinates can be climbed like a vine."""
+        return self.get(tx, ty) in CLIMBABLE_CHARS
+
+    def climbable_at_rect(self, rect: pygame.Rect) -> bool:
+        """Whether *rect* overlaps at least one climbable vine cell."""
+        size = self.tile_size
+        start_tx = max(0, int(rect.left // size))
+        end_tx = min(self.width - 1, int((rect.right - 1) // size))
+        start_ty = max(0, int(rect.top // size))
+        end_ty = min(self.height - 1, int((rect.bottom - 1) // size))
+        for ty in range(start_ty, end_ty + 1):
+            for tx in range(start_tx, end_tx + 1):
+                if self.is_climbable(tx, ty):
+                    return True
+        return False
 
     def set_tile(self, tx: int, ty: int, char: str) -> None:
         """Replace a tile character in-place (used for block state changes)."""
@@ -398,15 +605,25 @@ class TileMap:
     ) -> pygame.Surface:
         """Get or lazily build a cached procedural tile surface."""
         size = self.tile_size
-        key = (size, kind, top, bottom)
+        key = (size, self.theme, kind, top, bottom)
         cached = _TILE_SURFACE_CACHE.get(key)
         if cached is not None:
             return cached
 
         if kind == "ground_top":
-            surface = _build_ground_tile(size, top=True)
+            surface = _build_ground_tile(size, top=True, theme=self.theme)
         elif kind == "ground":
-            surface = _build_ground_tile(size, top=False)
+            surface = _build_ground_tile(size, top=False, theme=self.theme)
+        elif kind == "sand_top":
+            surface = _build_sand_tile(size, top=True)
+        elif kind == "sand":
+            surface = _build_sand_tile(size, top=False)
+        elif kind == "cactus":
+            surface = _build_cactus_tile(size)
+        elif kind == "vine":
+            surface = _build_vine_tile(size)
+        elif kind == "palm":
+            surface = _build_palm_tile(size, top=top, bottom=bottom)
         elif kind == "brick":
             surface = _build_brick_tile(size)
         elif kind == "question":
@@ -414,7 +631,7 @@ class TileMap:
         elif kind == "used":
             surface = _build_used_tile(size)
         elif kind in ("pipe_left", "pipe_right"):
-            surface = _build_pipe_left(size, top=top)
+            surface = _build_pipe_left(size, top=top, theme=self.theme)
             if kind == "pipe_right":
                 surface = pygame.transform.flip(surface, True, False)
         elif kind == "flag":
@@ -430,6 +647,17 @@ class TileMap:
         if char == "#":
             above = self.get(tx, ty - 1)
             return self._tile_surface("ground_top" if above != "#" else "ground")
+        if char == "~":
+            above = self.get(tx, ty - 1)
+            return self._tile_surface("sand_top" if above != "~" else "sand")
+        if char == "C":
+            return self._tile_surface("cactus")
+        if char == "L":
+            return self._tile_surface("vine")
+        if char == "P":
+            top = self.get(tx, ty - 1) != "P"
+            bottom = self.get(tx, ty + 1) != "P"
+            return self._tile_surface("palm", top=top, bottom=bottom)
         if char == "B":
             return self._tile_surface("brick")
         if char in ("?", "M"):
