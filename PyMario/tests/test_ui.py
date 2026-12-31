@@ -87,6 +87,7 @@ class CachedRenderingTests(unittest.TestCase):
             total_levels=3,
             level_name="Midnight Citadel",
             power_state="big",
+            theme_name="night",
         )
 
     def test_overlay_and_panel_surfaces_are_reused(self) -> None:

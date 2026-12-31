@@ -111,6 +111,33 @@ class LevelGeometryTests(unittest.TestCase):
                         ),
                     )
 
+    def test_pit_landing_zones_stay_clear_of_solid_props_and_hazards(self) -> None:
+        for level in LEVELS:
+            with self.subTest(level=level.name):
+                tilemap = TileMap(level.rows, theme=level.theme)
+                for gap_start, gap_end in _floor_gaps(tilemap):
+                    # The two ground tiles immediately after a pit are the
+                    # landing zone; they must be walkable and hazard-free.
+                    for column in (gap_end + 1, gap_end + 2):
+                        for row in (11, 12):
+                            if level.theme in ("desert", "jungle"):
+                                self.assertFalse(
+                                    tilemap.is_solid(column, row),
+                                    f"{level.name}: solid tile at ({column},{row}) "
+                                    f"blocks landing after pit {gap_start}-{gap_end}",
+                                )
+                            self.assertFalse(
+                                tilemap.is_hazard(column, row),
+                                f"{level.name}: hazard at ({column},{row}) "
+                                f"guards landing after pit {gap_start}-{gap_end}",
+                            )
+                    # Do not place a hazard right on the take-off edge either.
+                    for column in (gap_start - 2, gap_start - 1):
+                        self.assertFalse(
+                            tilemap.is_hazard(column, 12),
+                            f"{level.name}: hazard at take-off tile {column}",
+                        )
+
     def test_every_floor_gap_can_be_cleared_with_a_running_jump(self) -> None:
         for level in LEVELS:
             tilemap = TileMap(level.rows)

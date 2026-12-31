@@ -687,6 +687,96 @@ class GameTests(unittest.TestCase):
         self.assertIs(game.state, GameState.PLAYING)
         self.assertEqual(game.level_index, desert_index)
 
+    def test_menu_world_select_starts_desert_and_advances_to_jungle(self) -> None:
+        game = self.game
+        game.draw()
+        for _ in range(3):
+            self.press(pygame.K_RIGHT)
+            self.release(pygame.K_RIGHT)
+        self.assertEqual(game.menu_level_index, 3)
+        game.draw()
+        self.press(pygame.K_RETURN)
+        self.release(pygame.K_RETURN)
+        self.assertIs(game.state, GameState.PLAYING)
+        self.assertEqual(game.level_index, 3)
+        self.assertEqual(game.level.theme, "desert")
+        assert game.tilemap is not None and game.player is not None
+        self.assertEqual(game.tilemap.theme, "desert")
+        game.enemies = []
+        finish = game.tilemap.finish_rect
+        assert finish is not None
+        game.player.x = finish.centerx - game.player.width / 2.0
+        game.player.y = float(finish.bottom - game.player.height)
+        game.player.vx = 0.0
+        game.player.vy = 0.0
+        game.player.on_ground = True
+        game.update(1 / 60)
+        self.assertIs(game.state, GameState.LEVEL_COMPLETE)
+        game.draw()
+        self.press(pygame.K_RETURN)
+        self.release(pygame.K_RETURN)
+        self.assertIs(game.state, GameState.PLAYING)
+        self.assertEqual(game.level_index, 4)
+        self.assertEqual(game.level.theme, "jungle")
+        # Selecting past either end wraps around in the menu.
+        game.go_to_menu()
+        for _ in range(3):
+            self.press(pygame.K_LEFT)
+            self.release(pygame.K_LEFT)
+        self.assertEqual(game.menu_level_index, 0)
+        self.press(pygame.K_LEFT)
+        self.release(pygame.K_LEFT)
+        self.assertEqual(game.menu_level_index, len(LEVELS) - 1)
+
+    def test_vine_up_climbs_and_space_jumps_off_in_game(self) -> None:
+        game = self.start()
+        jungle_index = next(
+            index for index, level in enumerate(LEVELS) if level.theme == "jungle"
+        )
+        game._load_level(jungle_index)
+        game._change_state(GameState.PLAYING)
+        assert game.tilemap is not None and game.player is not None
+        game.enemies = []
+        game.coins_entities = []
+        tilemap = game.tilemap
+        # Find the lowest cell in the leftmost climbable column.
+        left_col = min(x for x, _ in tilemap.climbable_positions)
+        bottom_row = max(y for x, y in tilemap.climbable_positions if x == left_col)
+        tx, ty = left_col, bottom_row
+        player = game.player
+        ground_top = (ty + 1) * TILE_SIZE
+        player.x = tx * TILE_SIZE + (TILE_SIZE - player.width) / 2.0
+        player.y = float(ground_top - player.height)
+        player.vx = 0.0
+        player.vy = 0.0
+        player.on_ground = True
+        player.climbing = False
+        game.update(1 / 60)
+        start_y = player.y
+        # Holding UP on the vine climbs instead of jumping.
+        self.press(pygame.K_UP)
+        for _ in range(25):
+            game.update(1 / 60)
+        self.assertTrue(player.climbing)
+        self.assertLess(player.y, start_y - 20.0)
+        self.assertAlmostEqual(player.y - start_y, -25 * (1 / 60) * 170.0, delta=1.5)
+        # Releasing UP hangs on the vine with gravity suspended.
+        self.release(pygame.K_UP)
+        hang_y = player.y
+        for _ in range(20):
+            game.update(1 / 60)
+        self.assertTrue(player.climbing)
+        self.assertAlmostEqual(player.y, hang_y, delta=0.5)
+        # SPACE jumps off the vine even if UP is held again.
+        self.press(pygame.K_UP)
+        game.update(1 / 60)
+        self.press(pygame.K_SPACE)
+        game.update(1 / 60)
+        self.assertFalse(player.climbing)
+        self.assertLess(player.vy, 0.0)
+        self.release(pygame.K_SPACE)
+        self.release(pygame.K_UP)
+
     def test_level_progression_and_victory(self) -> None:
         game = self.start()
         game.score = 500

@@ -8,8 +8,10 @@ import pygame
 
 from config import BLOCK_BUMP_TIME, TILE_SIZE, WINDOW_HEIGHT, WINDOW_WIDTH
 from src.engine.camera import Camera
-from src.world.background import draw_background
+from src.world import background as background_module
+from src.world.background import THEME_LABELS, THEMES, draw_background
 from src.world.levels import LEVELS
+from src.entities.player import Player, PlayerInput
 from src.world.tilemap import SOLID_CHARS, BlockHit, TileMap
 from tests.helpers import init_pygame
 
@@ -162,6 +164,7 @@ class TileMapTests(unittest.TestCase):
         self.assertEqual(len(names), len(set(names)))
         themes = [level.theme for level in LEVELS]
         self.assertEqual(themes, ["day", "sunset", "night", "desert", "jungle"])
+        self.assertGreaterEqual(len(LEVELS), 5)
         for level in LEVELS:
             with self.subTest(level=level.name):
                 self.assertGreater(level.time_limit, 0)
@@ -188,6 +191,116 @@ class TileMapTests(unittest.TestCase):
                 row_text = "".join(level.rows)
                 for marker in ("?", "M", "B", "[", "]", "{", "}", "F"):
                     self.assertIn(marker, row_text)
+
+    def test_new_markers_parse_into_hazards_climbables_and_palms(self) -> None:
+        rows = (
+            "        ",
+            "   L    ",
+            "S  P C  ",
+            "~~~~~~~~",
+        )
+        tilemap = TileMap(rows, theme="desert")
+        self.assertEqual(tilemap.theme, "desert")
+        self.assertEqual(tilemap.hazard_positions, ((5, 2),))
+        self.assertEqual(tilemap.climbable_positions, ((3, 1),))
+        self.assertEqual(tilemap.palm_positions, ((3, 2),))
+        self.assertEqual(len(tilemap.hazard_rects), 1)
+        hazard = tilemap.hazard_rects[0]
+        self.assertEqual(
+            hazard,
+            pygame.Rect(
+                5 * TILE_SIZE + TILE_SIZE // 5,
+                2 * TILE_SIZE + TILE_SIZE // 5,
+                TILE_SIZE - 2 * (TILE_SIZE // 5),
+                TILE_SIZE - TILE_SIZE // 5,
+            ),
+        )
+        self.assertTrue(tilemap.is_hazard(5, 2))
+        self.assertFalse(tilemap.is_solid(5, 2))
+        self.assertTrue(tilemap.is_climbable(3, 1))
+        self.assertFalse(tilemap.is_solid(3, 1))
+        self.assertTrue(tilemap.is_solid(3, 2))
+        self.assertTrue(tilemap.is_solid(0, 3))
+        self.assertFalse(tilemap.is_hazard(0, 0))
+        vine_rect = pygame.Rect(
+            3 * TILE_SIZE + 6, 1 * TILE_SIZE, 24, 32
+        )
+        self.assertTrue(tilemap.climbable_at_rect(vine_rect))
+        self.assertFalse(
+            tilemap.climbable_at_rect(
+                pygame.Rect(0, 0, TILE_SIZE, TILE_SIZE)
+            )
+        )
+        # An unknown marker is still rejected.
+        with self.assertRaises(ValueError):
+            TileMap(("Z", "S"))
+
+    def test_solid_palm_trunk_blocks_and_supports_the_player(self) -> None:
+        rows = (
+            "      ",
+            "      ",
+            "      ",
+            "   P  ",
+            "S  P  ",
+            "######",
+        )
+        tilemap = TileMap(rows, theme="jungle")
+        floor_top = 5 * TILE_SIZE
+        player = Player(TILE_SIZE + 6.0, float(floor_top - 32))
+        player.on_ground = True
+        for _ in range(90):
+            player.update(1.0 / 60.0, PlayerInput(right=True), tilemap)
+        palm_left = 3 * TILE_SIZE
+        self.assertLess(player.x, palm_left)
+        self.assertLessEqual(player.x + player.width, float(palm_left) + 0.5)
+        # Dropping from above lands on the solid palm top.
+        player = Player(3 * TILE_SIZE + 6.0, 20.0)
+        for _ in range(90):
+            player.update(1.0 / 60.0, PlayerInput(), tilemap)
+        self.assertTrue(player.on_ground)
+        self.assertAlmostEqual(player.bottom, 3 * TILE_SIZE, delta=0.5)
+
+    def test_desert_and_jungle_backgrounds_are_cached_and_distinct(self) -> None:
+        for theme_name in ("desert", "jungle"):
+            self.assertIn(theme_name, THEMES)
+            self.assertIn(theme_name, THEME_LABELS)
+        surface = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT))
+        for theme_name in ("desert", "jungle"):
+            surface.fill((1, 2, 3))
+            draw_background(surface, 120.0, theme_name, 0.7)
+            first = surface.get_at((WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2))[:3]
+            self.assertNotEqual(first, (1, 2, 3))
+            keys_after_first = {
+                key
+                for key in background_module._LAYER_CACHE
+                if key[0] == theme_name
+            }
+            self.assertTrue(keys_after_first)
+            for step in range(3):
+                draw_background(surface, 160.0 + step * 25.0, theme_name, 1.0)
+            keys_after_more = {
+                key
+                for key in background_module._LAYER_CACHE
+                if key[0] == theme_name
+            }
+            self.assertEqual(keys_after_first, keys_after_more)
+
+    def test_desert_and_jungle_levels_use_theme_specific_markers(self) -> None:
+        by_theme = {level.theme: level for level in LEVELS}
+        self.assertIn("desert", by_theme)
+        self.assertIn("jungle", by_theme)
+        desert = TileMap(by_theme["desert"].rows, theme="desert")
+        self.assertGreaterEqual(len(desert.hazard_positions), 3)
+        self.assertGreaterEqual(len(desert.palm_positions), 4)
+        self.assertFalse(desert.is_solid(*desert.hazard_positions[0]))
+        self.assertTrue(desert.hazard_rects)
+        self.assertFalse(desert.climbable_positions)
+        jungle = TileMap(by_theme["jungle"].rows, theme="jungle")
+        self.assertGreaterEqual(len(jungle.climbable_positions), 5)
+        self.assertGreaterEqual(len(jungle.palm_positions), 4)
+        self.assertEqual(jungle.hazard_positions, ())
+        self.assertTrue(jungle.is_climbable(*jungle.climbable_positions[0]))
+        self.assertTrue(jungle.is_solid(*jungle.palm_positions[0]))
 
     def test_drawing_every_level_theme_works_headless(self) -> None:
         surface = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT))
