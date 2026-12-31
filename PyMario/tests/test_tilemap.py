@@ -12,7 +12,10 @@ from src.world import background as background_module
 from src.world.background import THEME_LABELS, THEMES, draw_background
 from src.world.levels import LEVELS
 from src.entities.player import Player, PlayerInput
+from src.world import tile_collision
+from src.world import tile_renderer
 from src.world.tilemap import SOLID_CHARS, BlockHit, TileMap
+from src.world.tile_renderer import TileRenderer
 from tests.helpers import init_pygame
 
 _PARSE_ROWS = (
@@ -382,6 +385,150 @@ class TileMapTests(unittest.TestCase):
                     surface.get_at((WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2))[:3],
                     (1, 2, 3),
                 )
+
+
+class TileRendererAndCollisionSplitTests(unittest.TestCase):
+    """Renderer cache keying/invalidation and pure collision helpers."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        init_pygame()
+
+    def setUp(self) -> None:
+        self._saved_tiles = dict(tile_renderer._TILE_SURFACE_CACHE)
+        tile_renderer.clear_tile_surface_cache()
+
+    def tearDown(self) -> None:
+        tile_renderer.clear_tile_surface_cache()
+        tile_renderer._TILE_SURFACE_CACHE.update(self._saved_tiles)
+
+    def test_tilemap_owns_renderer_and_delegates_surfaces(self) -> None:
+        tilemap = TileMap(_BLOCK_ROWS)
+        self.assertIsInstance(tilemap.renderer, TileRenderer)
+        self.assertIs(tilemap.renderer.tilemap, tilemap)
+        surface = tilemap._tile_surface("ground_top")
+        self.assertIs(surface, tilemap.renderer.tile_surface("ground_top"))
+        self.assertIs(surface, tilemap._tile_surface("ground_top"))
+
+    def test_surface_cache_key_covers_size_theme_kind_and_variants(self) -> None:
+        day = TileMap(_BLOCK_ROWS, theme="day")
+        day_same = TileMap(_BLOCK_ROWS, theme="day")
+        desert = TileMap(_BLOCK_ROWS, theme="desert")
+        scaled = TileMap(_BLOCK_ROWS, tile_size=18, theme="day")
+
+        day_top = day.renderer.tile_surface("ground_top")
+        self.assertIs(day_top, day_same.renderer.tile_surface("ground_top"))
+        self.assertIsNot(day_top, desert.renderer.tile_surface("ground_top"))
+        self.assertIsNot(day_top, scaled.renderer.tile_surface("ground_top"))
+        self.assertIsNot(
+            day_top, day.renderer.tile_surface("ground_top", top=True)
+        )
+        cache = tile_renderer._TILE_SURFACE_CACHE
+        self.assertIn((TILE_SIZE, "day", "ground_top", False, False), cache)
+        self.assertIn((TILE_SIZE, "desert", "ground_top", False, False), cache)
+        self.assertIn((18, "day", "ground_top", False, False), cache)
+        self.assertIn((TILE_SIZE, "day", "ground_top", True, False), cache)
+
+    def test_surface_cache_limit_evicts_oldest_entry(self) -> None:
+        cache: dict[object, object] = {}
+        for index in range(5):
+            tile_renderer._cache_put(cache, index, f"value-{index}", 3)
+        self.assertEqual(list(cache), [2, 3, 4])
+        self.assertEqual(len(cache), 3)
+        self.assertEqual(tile_renderer._TILE_SURFACE_CACHE_LIMIT, 96)
+
+    def test_set_tile_invalidates_cached_draw_grid(self) -> None:
+        tilemap = TileMap(_PARSE_ROWS)
+        first_grid = tilemap._get_draw_grid()
+        self.assertIs(first_grid, tilemap._get_draw_grid())
+        self.assertIsNotNone(first_grid[4][1])
+        tilemap.set_tile(1, 4, " ")
+        second_grid = tilemap._get_draw_grid()
+        self.assertIsNot(first_grid, second_grid)
+        self.assertIsNot(first_grid[4][1], second_grid[4][1])
+        # The changed tile is now represented by no cached surface.
+        self.assertIsNone(second_grid[4][1])
+
+    def test_renderer_draw_only_visits_visible_cells(self) -> None:
+        tilemap = TileMap(_PARSE_ROWS)
+        camera = Camera(
+            WINDOW_WIDTH,
+            WINDOW_HEIGHT,
+            tilemap.pixel_width,
+            tilemap.pixel_height,
+        )
+        surface = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT))
+        surface.fill((7, 8, 9))
+        tilemap.draw(surface, camera)
+        self.assertNotEqual(
+            surface.get_at((TILE_SIZE // 2, 4 * TILE_SIZE + 10))[:3],
+            (7, 8, 9),
+        )
+        # A camera offset shifts the rendered grid without changing cache keys.
+        camera.x = 4
+        camera.y = 3
+        before = set(tile_renderer._TILE_SURFACE_CACHE)
+        surface.fill((7, 8, 9))
+        tilemap.draw(surface, camera)
+        self.assertEqual(set(tile_renderer._TILE_SURFACE_CACHE), before)
+        self.assertNotEqual(
+            surface.get_at((TILE_SIZE // 2 - 4, 4 * TILE_SIZE + 10 - 3))[:3],
+            (7, 8, 9),
+        )
+
+    def test_pure_collision_helpers_match_tilemap_queries(self) -> None:
+        rows = (
+            "        ",
+            "   L    ",
+            "S  L C  ",
+            "   L    ",
+            "~~~~~~~~",
+        )
+        tilemap = TileMap(rows, theme="desert")
+        for tx, ty in ((0, 4), (3, 1), (5, 2), (0, 0)):
+            self.assertEqual(
+                tilemap.is_solid(tx, ty),
+                tile_collision.is_solid(tilemap, tx, ty),
+            )
+            self.assertEqual(
+                tilemap.is_hazard(tx, ty),
+                tile_collision.is_hazard(tilemap, tx, ty),
+            )
+            self.assertEqual(
+                tilemap.is_climbable(tx, ty),
+                tile_collision.is_climbable(tilemap, tx, ty),
+            )
+        rect = pygame.Rect(3 * TILE_SIZE + 8, TILE_SIZE + 8, 20, 20)
+        self.assertTrue(tile_collision.climbable_at_rect(tilemap, rect))
+        self.assertEqual(
+            tile_collision.climbable_bounds_at_rect(tilemap, rect),
+            (TILE_SIZE, 4 * TILE_SIZE),
+        )
+        gap_rows = (
+            "        ",
+            "   L    ",
+            "        ",
+            "   LL   ",
+            "S  LL   ",
+            "########",
+        )
+        gapped = TileMap(gap_rows, theme="jungle")
+        low_rect = pygame.Rect(3 * TILE_SIZE + 8, 3 * TILE_SIZE + 8, 20, 20)
+        self.assertEqual(
+            tile_collision.climbable_bounds_at_rect(gapped, low_rect),
+            (3 * TILE_SIZE, 5 * TILE_SIZE),
+        )
+        high_rect = pygame.Rect(
+            3 * TILE_SIZE + 8, TILE_SIZE + 8, 20, 20
+        )
+        self.assertEqual(
+            tile_collision.climbable_bounds_at_rect(gapped, high_rect),
+            (TILE_SIZE, 2 * TILE_SIZE),
+        )
+        self.assertEqual(
+            tile_collision.hazard_rect(TILE_SIZE, 5, 2),
+            tilemap.hazard_rects[0],
+        )
 
 
 if __name__ == "__main__":
