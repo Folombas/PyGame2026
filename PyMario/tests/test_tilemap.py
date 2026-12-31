@@ -294,6 +294,50 @@ class TileMapTests(unittest.TestCase):
             }
             self.assertEqual(keys_after_first, keys_after_more)
 
+    def test_background_caches_stay_bounded_and_reuse_layer_entries(self) -> None:
+        saved_gradients = dict(background_module._GRADIENT_CACHE)
+        saved_layers = dict(background_module._LAYER_CACHE)
+        saved_clips = dict(background_module._LAYER_CLIPS)
+        try:
+            background_module._GRADIENT_CACHE.clear()
+            background_module._LAYER_CACHE.clear()
+            background_module._LAYER_CLIPS.clear()
+            for index in range(20):
+                surface = pygame.Surface((96, 80 + index))
+                draw_background(surface, 30.0 + index, "desert", 0.25)
+                draw_background(surface, 30.0 + index, "jungle", 0.25)
+            self.assertLessEqual(
+                len(background_module._GRADIENT_CACHE),
+                background_module._GRADIENT_CACHE_LIMIT,
+            )
+            self.assertLessEqual(
+                len(background_module._LAYER_CACHE),
+                background_module._LAYER_CACHE_LIMIT,
+            )
+            self.assertEqual(
+                set(background_module._LAYER_CACHE),
+                set(background_module._LAYER_CLIPS),
+            )
+            first = background_module._layer("jungle", "far", 540)
+            second = background_module._layer("jungle", "far", 540)
+            self.assertIs(first, second)
+            self.assertIn(
+                ("jungle", "far", background_module._LAYER_PERIOD, 540),
+                background_module._LAYER_CACHE,
+            )
+            clip = background_module._LAYER_CLIPS[
+                ("jungle", "far", background_module._LAYER_PERIOD, 540)
+            ]
+            self.assertLess(clip.height, 540)
+            self.assertGreater(clip.width, 0)
+        finally:
+            background_module._GRADIENT_CACHE.clear()
+            background_module._GRADIENT_CACHE.update(saved_gradients)
+            background_module._LAYER_CACHE.clear()
+            background_module._LAYER_CACHE.update(saved_layers)
+            background_module._LAYER_CLIPS.clear()
+            background_module._LAYER_CLIPS.update(saved_clips)
+
     def test_desert_and_jungle_levels_use_theme_specific_markers(self) -> None:
         by_theme = {level.theme: level for level in LEVELS}
         self.assertIn("desert", by_theme)

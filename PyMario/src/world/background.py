@@ -91,8 +91,40 @@ _GRADIENT_CACHE: dict[tuple[str, int, int], pygame.Surface] = {}
 # Repeating parallax patterns for the newer themes are rendered once and
 # blitted with wrap-around; this avoids re-tessellating foliage/dunes per frame.
 _LAYER_CACHE: dict[tuple[str, str, int, int], pygame.Surface] = {}
+_LAYER_CLIPS: dict[tuple[str, str, int, int], pygame.Rect] = {}
+_GRADIENT_CACHE_LIMIT = 16
+_LAYER_CACHE_LIMIT = 12
 _LAYER_PERIOD = 960
 _LAYER_COLORKEY = (255, 0, 255)
+
+_STAR_COUNT = 48
+_STAR_RADII = tuple(2 if index % 5 == 0 else 1 for index in range(_STAR_COUNT))
+_STAR_COLOR_LUTS: dict[
+    tuple[int, int, int], tuple[tuple[int, int, int], ...]
+] = {}
+_STAR_LEVELS = 32
+
+_FIREFLY_COUNT = 16
+_FIREFLY_RADII = tuple(
+    3 if index % 4 == 0 else 2 for index in range(_FIREFLY_COUNT)
+)
+_FIREFLY_COLORS: tuple[tuple[int, int, int], ...] = tuple(
+    (
+        int(150 + 80 * (step / (_STAR_LEVELS - 1))),
+        int(220 + 30 * (step / (_STAR_LEVELS - 1))),
+        int(110 + 60 * (step / (_STAR_LEVELS - 1))),
+    )
+    for step in range(_STAR_LEVELS)
+)
+
+
+def _cache_put(
+    cache: dict, key: object, value: object, limit: int
+) -> None:
+    """Insert *value* into *cache*, evicting the oldest entry at the cap."""
+    if len(cache) >= limit:
+        cache.pop(next(iter(cache)), None)
+    cache[key] = value
 
 
 def _gradient(theme_name: str, width: int, height: int) -> pygame.Surface:
@@ -114,7 +146,7 @@ def _gradient(theme_name: str, width: int, height: int) -> pygame.Surface:
             int(top[2] + (bottom[2] - top[2]) * ratio),
         )
         pygame.draw.line(surface, color, (0, y), (width, y))
-    _GRADIENT_CACHE[key] = surface
+    _cache_put(_GRADIENT_CACHE, key, surface, _GRADIENT_CACHE_LIMIT)
     return surface
 
 
@@ -170,23 +202,39 @@ def _draw_orb(
         pygame.draw.circle(surface, backdrop, (center[0] + 16, center[1] - 8), 32)
 
 
+def _star_color_lut(
+    star: tuple[int, int, int]
+) -> tuple[tuple[int, int, int], ...]:
+    """Return cached brightness steps for a star colour."""
+    lut = _STAR_COLOR_LUTS.get(star)
+    if lut is None:
+        if len(_STAR_COLOR_LUTS) >= 4:
+            _STAR_COLOR_LUTS.clear()
+        lut = tuple(
+            (
+                int(star[0] * (0.45 + 0.55 * (step / (_STAR_LEVELS - 1)))),
+                int(star[1] * (0.45 + 0.55 * (step / (_STAR_LEVELS - 1)))),
+                int(star[2] * (0.45 + 0.55 * (step / (_STAR_LEVELS - 1)))),
+            )
+            for step in range(_STAR_LEVELS)
+        )
+        _STAR_COLOR_LUTS[star] = lut
+    return lut
+
+
 def _draw_stars(
     surface: pygame.Surface, theme: Theme, width: int, time: float
 ) -> None:
     """Draw deterministic twinkling stars for the night theme."""
     star = theme["star"]
     assert isinstance(star, tuple)
-    for index in range(48):
+    lut = _star_color_lut(star)
+    for index in range(_STAR_COUNT):
         x = (index * 137 + 47) % width
         y = (index * 83 + 23) % 280
-        blink = 0.45 + 0.55 * (0.5 + 0.5 * math.sin(time * 2.2 + index * 1.7))
-        color = (
-            int(star[0] * blink),
-            int(star[1] * blink),
-            int(star[2] * blink),
-        )
-        radius = 2 if index % 5 == 0 else 1
-        pygame.draw.circle(surface, color, (x, y), radius)
+        pulse = 0.5 + 0.5 * math.sin(time * 2.2 + index * 1.7)
+        color = lut[min(_STAR_LEVELS - 1, int(pulse * (_STAR_LEVELS - 1)))]
+        pygame.draw.circle(surface, color, (x, y), _STAR_RADII[index])
 
 
 def _draw_hill_layer(
@@ -349,18 +397,37 @@ def _build_jungle_layer(kind: str, width: int, height: int) -> pygame.Surface:
     return layer
 
 
-def _layer(theme_name: str, kind: str, height: int) -> pygame.Surface:
-    """Return a cached repeating parallax pattern for the active theme."""
+def _layer_entry(
+    theme_name: str, kind: str, height: int
+) -> tuple[pygame.Surface, pygame.Rect]:
+    """Return a cached repeating layer and the bounds of its drawn pixels."""
     key = (theme_name, kind, _LAYER_PERIOD, height)
     cached = _LAYER_CACHE.get(key)
     if cached is not None:
-        return cached
+        clip = _LAYER_CLIPS.get(key)
+        if clip is None:
+            clip = cached.get_bounding_rect()
+            _LAYER_CLIPS[key] = clip
+        return cached, clip
     if theme_name == "desert":
         layer = _build_desert_layer(kind, _LAYER_PERIOD, height)
     else:
         layer = _build_jungle_layer(kind, _LAYER_PERIOD, height)
+    clip = layer.get_bounding_rect()
+    if clip.width == 0 or clip.height == 0:
+        clip = layer.get_rect()
+    if len(_LAYER_CACHE) >= _LAYER_CACHE_LIMIT:
+        oldest = next(iter(_LAYER_CACHE))
+        _LAYER_CACHE.pop(oldest, None)
+        _LAYER_CLIPS.pop(oldest, None)
     _LAYER_CACHE[key] = layer
-    return layer
+    _LAYER_CLIPS[key] = clip
+    return layer, clip
+
+
+def _layer(theme_name: str, kind: str, height: int) -> pygame.Surface:
+    """Return a cached repeating parallax pattern for the active theme."""
+    return _layer_entry(theme_name, kind, height)[0]
 
 
 def _blit_layer(
@@ -368,14 +435,30 @@ def _blit_layer(
     layer: pygame.Surface,
     camera_x: float,
     parallax: float,
+    clip: pygame.Rect | None = None,
 ) -> None:
-    """Blit a cached repeating layer at a parallax offset without allocation."""
+    """Blit a cached repeating layer at a parallax offset without allocation.
+
+    Only the horizontally visible source span and the non-key vertical bounds
+    are blitted, which avoids processing off-screen and transparent pixels
+    twice per wrap.
+    """
     period = layer.get_width()
     shift = _wrap(camera_x * parallax, period)
-    x = -int(shift)
     width = surface.get_width()
+    src_top = clip.top if clip is not None else 0
+    src_height = clip.height if clip is not None else layer.get_height()
+    x = -int(shift)
     while x < width:
-        surface.blit(layer, (x, 0))
+        dest_x = max(0, x)
+        src_x = dest_x - x
+        span = min(period - src_x, width - dest_x)
+        if span > 0:
+            surface.blit(
+                layer,
+                (dest_x, src_top),
+                (src_x, src_top, span, src_height),
+            )
         x += period
 
 
@@ -383,16 +466,18 @@ def _draw_fireflies(
     surface: pygame.Surface, width: int, height: int, time: float
 ) -> None:
     """Draw a handful of softly pulsing jungle fireflies."""
-    for index in range(16):
+    span = max(1, height - 220)
+    for index in range(_FIREFLY_COUNT):
         x = int((index * 157 + 61 + math.sin(time * 0.4 + index) * 26) % width)
-        y = int(130 + (index * 97) % (height - 220) + math.sin(time * 1.3 + index) * 14)
+        y = int(130 + (index * 97) % span + math.sin(time * 1.3 + index) * 14)
         glow = 0.5 + 0.5 * math.sin(time * 3.0 + index * 1.9)
-        color = (
-            int(150 + 80 * glow),
-            int(220 + 30 * glow),
-            int(110 + 60 * glow),
+        step = min(_STAR_LEVELS - 1, int(glow * (_STAR_LEVELS - 1)))
+        pygame.draw.circle(
+            surface,
+            _FIREFLY_COLORS[step],
+            (x, y),
+            _FIREFLY_RADII[index],
         )
-        pygame.draw.circle(surface, color, (x, y), 3 if index % 4 == 0 else 2)
 
 
 def _draw_themed_background(
@@ -412,8 +497,10 @@ def _draw_themed_background(
         assert isinstance(orb, tuple) and isinstance(glow, tuple)
         pygame.draw.circle(surface, glow, (int(width * 0.78), 128), 74)
         pygame.draw.circle(surface, orb, (int(width * 0.78), 128), 52)
-        _blit_layer(surface, _layer("desert", "far", height), camera_x, 0.14)
-        _blit_layer(surface, _layer("desert", "near", height), camera_x, 0.34)
+        far_layer, far_clip = _layer_entry("desert", "far", height)
+        near_layer, near_clip = _layer_entry("desert", "near", height)
+        _blit_layer(surface, far_layer, camera_x, 0.14, far_clip)
+        _blit_layer(surface, near_layer, camera_x, 0.34, near_clip)
         return
 
     # Jungle: a soft sun glimpsed through the canopy and drifting fireflies.
@@ -422,9 +509,12 @@ def _draw_themed_background(
     assert isinstance(orb, tuple) and isinstance(glow, tuple)
     pygame.draw.circle(surface, glow, (int(width * 0.76), 96), 68)
     pygame.draw.circle(surface, orb, (int(width * 0.76), 96), 42)
-    _blit_layer(surface, _layer("jungle", "far", height), camera_x, 0.10)
-    _blit_layer(surface, _layer("jungle", "mid", height), camera_x, 0.24)
-    _blit_layer(surface, _layer("jungle", "near", height), camera_x, 0.46)
+    far_layer, far_clip = _layer_entry("jungle", "far", height)
+    mid_layer, mid_clip = _layer_entry("jungle", "mid", height)
+    near_layer, near_clip = _layer_entry("jungle", "near", height)
+    _blit_layer(surface, far_layer, camera_x, 0.10, far_clip)
+    _blit_layer(surface, mid_layer, camera_x, 0.24, mid_clip)
+    _blit_layer(surface, near_layer, camera_x, 0.46, near_clip)
     _draw_fireflies(surface, width, height, time)
 
 
