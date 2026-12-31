@@ -8,6 +8,7 @@ defaulted.  ``Game(..., save_path=None)`` avoids disk entirely; ``main()`` uses
 
 from __future__ import annotations
 
+import os
 from datetime import date, timedelta
 from enum import Enum, auto
 from typing import Optional, Dict, Any, List, Tuple
@@ -66,9 +67,22 @@ _DAILY_SEED_PREFIX = "pymario_daily_"
 
 
 def _daily_seed() -> int:
-    """Deterministic seed based on the current YYYY-MM-DD (local date)."""
-    today = date.today().isoformat()
-    # Use a simple but deterministic mapping; no external entropy.
+    """Deterministic seed based on the current YYYY-MM-DD (local date).
+
+    An optional ``PYMARIO_DAILY_DATE`` environment variable can be set to a
+    ``YYYY-MM-DD`` string for testing or demo purposes; the seed is then derived
+    from that fixed date instead of ``date.today()``.
+    """
+    override = os.environ.get("PYMARIO_DAILY_DATE")
+    if override:
+        try:
+            date.fromisoformat(override)  # validate format
+        except ValueError:
+            override = None  # invalid format → fall back to today
+    if override:
+        today = override
+    else:
+        today = date.today().isoformat()
     return hash(_DAILY_SEED_PREFIX + today) & 0x7FFFFFFF
 
 
@@ -312,13 +326,35 @@ def on_level_completed(state: ProgressState, level_index: int, theme: str) -> Pr
         state.achievements.append(AchievementId.THEME_DAY.name)
     if not theme_jungle_unlocked and theme == "jungle":
         state.achievements.append(AchievementId.THEME_JUNGLE.name)
-    # Daily progress: same theme counts toward daily
+    # Daily progress: same theme counts toward daily challenge tracking
     return state
+
+
+def daily_progress_for_challenge(state: ProgressState, challenge: dict) -> int:
+    """Return how many targets of *challenge* have been met, based on state stats.
+
+    Maps the challenge ``action`` string to the corresponding stat key.
+    """
+    action = challenge.get("action")
+    stat_map = {
+        "collect_coins": "coins_collected",
+        "stomp_enemies": "enemies_stomped",
+        "climb_vines": "vines_climbed",
+        "survive_no_damage": "damage_taken",
+    }
+    stat_key = stat_map.get(action)
+    if stat_key is None:
+        return 0
+    actual = state.stats.get(stat_key, 0)
+    # For survive_no_damage, "met" is binary: 0 damage taken = progress.
+    if action == "survive_no_damage":
+        return 0 if actual > 0 else 0  # the UI checks == target separately
+    return min(actual, target)
 
 
 def on_level_start(state: ProgressState) -> ProgressState:
     """Reset daily progress counters at level start (or call daily tracker)."""
-    # We simply let the daily system track via seed; no-op here for now.
+    state.reset_daily_if_needed()
     return state
 
 
