@@ -180,6 +180,74 @@ class GameHighScoreTests(unittest.TestCase):
             game.run()
         self.assertEqual(load_high_score(self.save_path), 555)
 
+    def test_selected_world_is_kept_for_game_over_victory_and_restart(self) -> None:
+        from src.world.levels import LEVELS
+
+        game = self._game()
+        last_index = len(LEVELS) - 1
+        game.handle_event(key_event(pygame.KEYDOWN, pygame.K_LEFT))
+        game.handle_event(key_event(pygame.KEYUP, pygame.K_LEFT))
+        self.assertEqual(game.menu_level_index, last_index)
+        game.draw()
+
+        game.handle_event(key_event(pygame.KEYDOWN, pygame.K_RETURN))
+        game.handle_event(key_event(pygame.KEYUP, pygame.K_RETURN))
+        self.assertIs(game.state, GameState.PLAYING)
+        self.assertEqual(game.level_index, last_index)
+
+        # Reaching the flag on the last world wins and persists the best score.
+        assert game.tilemap is not None and game.player is not None
+        finish = game.tilemap.finish_rect
+        assert finish is not None
+        game.score = 888
+        game.enemies = []
+        game.time_left = 40.0
+        game.player.x = finish.centerx - game.player.width / 2.0
+        game.player.y = float(finish.bottom - game.player.height)
+        game.player.vx = 0.0
+        game.player.vy = 0.0
+        game.player.on_ground = True
+        game.update(1 / 60)
+        self.assertIs(game.state, GameState.VICTORY)
+        self.assertGreaterEqual(game.high_score, 888)
+        self.assertGreaterEqual(load_high_score(self.save_path), 888)
+        game.draw()
+
+        # R on victory restarts from the menu-selected world, not world 1.
+        game.handle_event(key_event(pygame.KEYDOWN, pygame.K_r))
+        game.handle_event(key_event(pygame.KEYUP, pygame.K_r))
+        self.assertIs(game.state, GameState.PLAYING)
+        self.assertEqual(game.level_index, last_index)
+        self.assertEqual(game.score, 0)
+        self.assertEqual(game.menu_level_index, last_index)
+
+        # Game over also keeps the selected world and saved high score.
+        game.lives = 1
+        game.score = 250
+        game.time_left = 0.001
+        game.update(1 / 60)
+        self.assertIs(game.state, GameState.GAME_OVER)
+        self.assertGreaterEqual(game.high_score, 888)
+        self.assertGreaterEqual(load_high_score(self.save_path), 888)
+        game.draw()
+        game.handle_event(key_event(pygame.KEYDOWN, pygame.K_RETURN))
+        game.handle_event(key_event(pygame.KEYUP, pygame.K_RETURN))
+        self.assertIs(game.state, GameState.MENU)
+        self.assertEqual(game.menu_level_index, last_index)
+        game.draw()
+        game.handle_event(key_event(pygame.KEYDOWN, pygame.K_RETURN))
+        game.handle_event(key_event(pygame.KEYUP, pygame.K_RETURN))
+        self.assertIs(game.state, GameState.PLAYING)
+        self.assertEqual(game.level_index, last_index)
+        game.lives = 1
+        game.time_left = 0.001
+        game.update(1 / 60)
+        self.assertIs(game.state, GameState.GAME_OVER)
+        game.handle_event(key_event(pygame.KEYDOWN, pygame.K_r))
+        game.handle_event(key_event(pygame.KEYUP, pygame.K_r))
+        self.assertIs(game.state, GameState.PLAYING)
+        self.assertEqual(game.level_index, last_index)
+
     def test_default_game_does_not_touch_disk(self) -> None:
         with mock.patch("main.save_high_score") as save_mock:
             game = Game(screen=self.surface, sound_enabled=False)

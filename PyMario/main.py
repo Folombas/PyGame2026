@@ -310,14 +310,14 @@ class Game:
                 self._next_level()
         elif self.state is GameState.GAME_OVER:
             if key == pygame.K_r:
-                self.start_new_game()
+                self.start_new_game(self.menu_level_index)
             elif key in _CONFIRM_KEYS:
                 self.go_to_menu()
         elif self.state is GameState.VICTORY:
             if key in _CONFIRM_KEYS:
                 self.go_to_menu()
             elif key == pygame.K_r:
-                self.start_new_game()
+                self.start_new_game(self.menu_level_index)
 
     def _is_held(self, keys: tuple[int, ...]) -> bool:
         """Whether any key from *keys* is currently held."""
@@ -662,7 +662,8 @@ class Game:
     def draw(self) -> None:
         """Render the current state into the game window."""
         if self.state is GameState.MENU:
-            selected = LEVELS[self.menu_level_index]
+            selected_index = self.menu_level_index % len(LEVELS)
+            selected = LEVELS[selected_index]
             draw_background(
                 self.screen,
                 menu_camera_x(self.menu_time),
@@ -674,7 +675,7 @@ class Game:
                 self.menu_time,
                 high_score=self.high_score,
                 sound_muted=self.sound.muted,
-                selected_level=self.menu_level_index,
+                selected_level=selected_index,
                 total_levels=len(LEVELS),
                 level_name=selected.name,
                 theme_label=THEME_LABELS.get(selected.theme, selected.theme),

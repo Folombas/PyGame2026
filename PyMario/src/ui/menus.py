@@ -7,7 +7,7 @@ from enum import Enum
 
 import pygame
 
-from config import COLORS, WINDOW_WIDTH
+from config import COLORS
 from src.ui.fonts import draw_text, get_font
 from src.world.levels import get_level_count
 
@@ -218,7 +218,7 @@ def draw_main_menu(
     lines = (
         "A / D  or  LEFT / RIGHT   -   MOVE",
         "SPACE / W / UP   -   JUMP",
-        "UP / DOWN   -   CLIMB VINES     SPACE   -   JUMP OFF VINE",
+        "CLIMB VINE:  W/S or UP/DOWN     JUMP OFF:  SPACE",
         "P / ESC   -   PAUSE        R   -   RESTART LEVEL",
         f"M   -   SOUND {'OFF' if sound_muted else 'ON'}",
     )
@@ -247,7 +247,7 @@ def draw_main_menu(
     )
     draw_text(
         surface,
-        "LEFT / RIGHT  -  SELECT WORLD",
+        "A / D  or  LEFT / RIGHT  -  SELECT WORLD",
         get_font(15, bold=True),
         (214, 226, 250),
         (24, height - 12),
@@ -335,7 +335,7 @@ def draw_level_complete(
     next_level_name: str = "",
 ) -> None:
     """Render the between-level summary overlay."""
-    center_x = WINDOW_WIDTH // 2
+    center_x = surface.get_width() // 2
     _dim(surface)
     panel_rect = pygame.Rect(center_x - 330, 88, 660, 364)
     _panel(surface, panel_rect, COLORS["yellow"])
@@ -411,7 +411,7 @@ def draw_victory(
     high_score: int = 0,
 ) -> None:
     """Render the final victory overlay after the last level."""
-    center_x = WINDOW_WIDTH // 2
+    center_x = surface.get_width() // 2
     _dim(surface)
     panel_rect = pygame.Rect(center_x - 350, 76, 700, 392)
     _panel(surface, panel_rect, COLORS["yellow"])

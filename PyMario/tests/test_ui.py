@@ -112,6 +112,74 @@ class CachedRenderingTests(unittest.TestCase):
         menus._panel(self.surface, rect, (226, 48, 42))
         self.assertEqual(len(menus._PANEL_CACHE), 2)
 
+    def test_menu_and_overlay_text_uses_dynamic_level_count(self) -> None:
+        from unittest import mock
+
+        from src.world.levels import LEVELS
+
+        total = len(LEVELS)
+        selected = total - 1
+        with mock.patch.object(menus, "draw_text") as draw:
+            menus.draw_main_menu(
+                self.surface,
+                0.5,
+                high_score=12345,
+                selected_level=selected,
+                total_levels=total,
+                level_name=LEVELS[selected].name,
+                theme_label="Jungle",
+            )
+        texts = [call.args[1] for call in draw.call_args_list]
+        self.assertIn(
+            f"{total} WORLDS  -  COLLECT COINS  -  STOMP ENEMIES",
+            texts,
+        )
+        self.assertIn(
+            f"START: WORLD {total}/{total} - "
+            f"{LEVELS[selected].name.upper()} (JUNGLE)",
+            texts,
+        )
+        self.assertNotIn(
+            "3 WORLDS  -  COLLECT COINS  -  STOMP ENEMIES", texts
+        )
+        joined = "\n".join(texts)
+        self.assertIn("CLIMB VINE:  W/S or UP/DOWN", joined)
+        self.assertIn("JUMP OFF:  SPACE", joined)
+        self.assertIn("A / D  or  LEFT / RIGHT  -  SELECT WORLD", texts)
+
+        with mock.patch.object(menus, "draw_text") as draw:
+            menus.draw_main_menu(self.surface, 0.5)
+        default_texts = [call.args[1] for call in draw.call_args_list]
+        self.assertIn(
+            f"{total} WORLDS  -  COLLECT COINS  -  STOMP ENEMIES",
+            default_texts,
+        )
+
+        with mock.patch.object(menus, "draw_text") as draw:
+            menus.draw_level_complete(
+                self.surface,
+                0.5,
+                level_index=1,
+                total_levels=total,
+                score=1234,
+                coins=5,
+                time_bonus=500,
+                level_name=LEVELS[1].name,
+                theme_label="Sunset",
+                next_level_name=LEVELS[2].name if total > 2 else "",
+            )
+            menus.draw_game_over(
+                self.surface,
+                0.5,
+                score=1234,
+                level_index=2,
+                total_levels=total,
+                high_score=12345,
+            )
+        overlay_texts = [call.args[1] for call in draw.call_args_list]
+        self.assertIn(f"WORLD 2 OF {total} CLEARED", overlay_texts)
+        self.assertIn(f"REACHED WORLD 3 OF {total}", overlay_texts)
+
     def test_all_menu_overlays_draw_headless(self) -> None:
         for _ in range(2):
             menus.draw_main_menu(self.surface, 0.5, high_score=12345)
