@@ -541,10 +541,19 @@ class Game:
                 stomped_any = True
                 continue
 
+            # Invulnerability may have been granted earlier in this same frame
+            # (for example by a cactus); side contacts neither hurt nor call
+            # take_damage again, while stomps above remain possible.
+            if player.invulnerable_timer > 0.0:
+                continue
             outcome = player.take_damage()
             if outcome == "shrink":
                 self.sound.play("shrink")
-            elif outcome == "dead":
+                # One damaging contact per frame: the granted invulnerability
+                # covers the remaining overlaps and avoids duplicate or mixed
+                # side-damage/stomp resolutions in the same simulation step.
+                break
+            if outcome == "dead":
                 self._lose_life()
                 return True
         if stomped_any:

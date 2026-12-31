@@ -581,7 +581,6 @@ class GameTests(unittest.TestCase):
         game.powerups = []
         game.effects = []
         floor_top = 13 * TILE_SIZE
-        assert game.player is not None
         player = game.player
         self.assertTrue(player.grow())
         player.invulnerable_timer = 0.0
@@ -595,14 +594,67 @@ class GameTests(unittest.TestCase):
             Goomba(200.0, float(floor_top - Goomba.HEIGHT)),
         ]
         lives_before = game.lives
-
-        game.update(1 / 60)
-
+        with mock.patch.object(
+            player, "take_damage", wraps=player.take_damage
+        ) as take_damage, mock.patch.object(
+            game.sound, "play", wraps=game.sound.play
+        ) as play:
+            game.update(1 / 60)
+        self.assertEqual(take_damage.call_count, 1)
+        shrink_calls = [
+            call for call in play.call_args_list if call.args == ("shrink",)
+        ]
+        self.assertEqual(len(shrink_calls), 1)
         self.assertFalse(player.is_big)
         self.assertTrue(player.alive)
         self.assertEqual(game.lives, lives_before)
         self.assertEqual(game.state, GameState.PLAYING)
         self.assertGreater(player.invulnerable_timer, 0.0)
+        # Both overlapping enemies survive: a side hit never becomes a stomp.
+        self.assertTrue(all(enemy.alive for enemy in game.enemies))
+
+    def test_stomp_contact_never_also_applies_side_damage(self) -> None:
+        game = self.start()
+        game.coins_entities = []
+        game.powerups = []
+        game.effects = []
+        floor_top = 13 * TILE_SIZE
+        assert game.player is not None
+        player = game.player
+        self.assertTrue(player.grow())
+        player.invulnerable_timer = 0.0
+        goomba = Goomba(400.0, float(floor_top - Goomba.HEIGHT))
+        game.enemies = [goomba]
+        player.x = goomba.x
+        player.y = goomba.y - player.height + 4.0
+        player.vx = 0.0
+        player.vy = 140.0
+        player.on_ground = False
+        player.prev_bottom = goomba.y - 4.0
+        score_before = game.score
+        with mock.patch.object(
+            goomba, "stomp", wraps=goomba.stomp
+        ) as stomp, mock.patch.object(
+            player, "take_damage", wraps=player.take_damage
+        ) as take_damage, mock.patch.object(
+            game.sound, "play", wraps=game.sound.play
+        ) as play:
+            game._handle_enemy_collisions(False)
+        self.assertEqual(stomp.call_count, 1)
+        self.assertEqual(take_damage.call_count, 0)
+        self.assertEqual(game.score, score_before + STOMP_SCORE)
+        self.assertFalse(goomba.alive)
+        self.assertTrue(goomba.squashed)
+        self.assertTrue(player.is_big)
+        self.assertTrue(player.alive)
+        self.assertLess(player.vy, 0.0)
+        stomp_calls = [
+            call for call in play.call_args_list if call.args == ("stomp",)
+        ]
+        self.assertEqual(len(stomp_calls), 1)
+        self.assertFalse(
+            any(call.args == ("shrink",) for call in play.call_args_list)
+        )
 
     def test_fall_timeout_game_over_and_restart(self) -> None:
         game = self.start()
@@ -738,6 +790,120 @@ class GameTests(unittest.TestCase):
         self.assertEqual(game.lives, lives_before - 1)
         self.assertIs(game.state, GameState.PLAYING)
         self.assertGreater(game.player.invulnerable_timer, 0.0)
+
+    def _load_desert_without_entities(self) -> Game:
+        game = self.start()
+        desert_index = next(
+            index for index, level in enumerate(LEVELS) if level.theme == "desert"
+        )
+        game._load_level(desert_index)
+        game._change_state(GameState.PLAYING)
+        game.enemies = []
+        game.coins_entities = []
+        game.powerups = []
+        game.effects = []
+        return game
+
+    def test_cactus_and_enemy_same_frame_shrinks_once_and_grants_invulnerability(
+        self,
+    ) -> None:
+        game = self._load_desert_without_entities()
+        assert game.tilemap is not None and game.player is not None
+        hazard = game.tilemap.hazard_rects[0]
+        player = game.player
+        self.assertTrue(player.grow(game.tilemap))
+        player.invulnerable_timer = 0.0
+        player.x = float(hazard.centerx - player.width / 2.0)
+        player.y = float(hazard.bottom - player.height)
+        player.vx = 0.0
+        player.vy = 0.0
+        player.on_ground = True
+        goomba = Goomba(0.0, 0.0)
+        goomba.x = float(hazard.centerx - goomba.width / 2.0)
+        goomba.y = float(hazard.bottom - goomba.height)
+        goomba.direction = 0
+        game.enemies = [goomba]
+        lives_before = game.lives
+        score_before = game.score
+        with mock.patch.object(
+            player, "take_damage", wraps=player.take_damage
+        ) as take_damage, mock.patch.object(
+            game.sound, "play", wraps=game.sound.play
+        ) as play:
+            game.update(1 / 60)
+            self.assertEqual(take_damage.call_count, 1)
+            invulnerable_after_hit = player.invulnerable_timer
+            # Overlapping both hazards and enemies stays safe while invulnerable.
+            for _ in range(5):
+                player.x = float(hazard.centerx - player.width / 2.0)
+                player.y = float(hazard.bottom - player.height)
+                player.vx = 0.0
+                player.vy = 0.0
+                game.update(1 / 60)
+        self.assertFalse(player.is_big)
+        self.assertTrue(player.alive)
+        self.assertEqual(game.lives, lives_before)
+        self.assertEqual(game.score, score_before)
+        self.assertIs(game.state, GameState.PLAYING)
+        self.assertTrue(goomba.alive)
+        self.assertGreater(invulnerable_after_hit, 0.0)
+        self.assertLess(player.invulnerable_timer, invulnerable_after_hit)
+        shrink_calls = [
+            call for call in play.call_args_list if call.args == ("shrink",)
+        ]
+        self.assertEqual(len(shrink_calls), 1)
+        self.assertFalse(
+            any(call.args == ("death",) for call in play.call_args_list)
+        )
+
+    def test_lethal_cactus_before_enemy_costs_exactly_one_life(self) -> None:
+        game = self._load_desert_without_entities()
+        assert game.tilemap is not None and game.player is not None
+        hazard = game.tilemap.hazard_rects[0]
+        player = game.player
+        self.assertFalse(player.is_big)
+        player.invulnerable_timer = 0.0
+        player.x = float(hazard.centerx - player.width / 2.0)
+        player.y = float(hazard.bottom - player.height)
+        player.vx = 0.0
+        player.vy = 0.0
+        player.on_ground = True
+        goomba = Goomba(0.0, 0.0)
+        goomba.x = float(hazard.centerx - goomba.width / 2.0)
+        goomba.y = float(hazard.bottom - goomba.height)
+        goomba.direction = 0
+        game.enemies = [goomba]
+        lives_before = game.lives
+        score_before = game.score
+        with mock.patch.object(
+            player, "take_damage", wraps=player.take_damage
+        ) as take_damage, mock.patch.object(
+            goomba, "stomp", wraps=goomba.stomp
+        ) as stomp, mock.patch.object(
+            game.sound, "play", wraps=game.sound.play
+        ) as play:
+            game.update(1 / 60)
+        self.assertEqual(take_damage.call_count, 1)
+        self.assertEqual(stomp.call_count, 0)
+        self.assertEqual(game.lives, lives_before - 1)
+        self.assertEqual(game.score, score_before)
+        self.assertIs(game.state, GameState.PLAYING)
+        # The level respawns a fresh player with invulnerability instead of
+        # letting the same-frame enemy contact cost another life.
+        self.assertIsNot(game.player, player)
+        self.assertIsNotNone(game.player)
+        assert game.player is not None
+        self.assertAlmostEqual(
+            game.player.invulnerable_timer, RESPAWN_INVULNERABILITY
+        )
+        self.assertNotIn(goomba, game.enemies)
+        death_calls = [
+            call for call in play.call_args_list if call.args == ("death",)
+        ]
+        self.assertEqual(len(death_calls), 1)
+        self.assertFalse(
+            any(call.args == ("shrink",) for call in play.call_args_list)
+        )
 
     def test_menu_world_select_starts_desert_and_advances_to_jungle(self) -> None:
         game = self.game
