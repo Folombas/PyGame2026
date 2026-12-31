@@ -6,8 +6,8 @@
 
 - спрайты игрока, врагов, предметов, тайлов и блоков рисуются средствами
   `pygame.draw` в соответствующих модулях `src/entities/`, `src/world/`;
-- параллакс-фоны трёх тем (`day`, `sunset`, `night`) генерируются в
-  `src/world/background.py`;
+- параллакс-фоны пяти тем (`day`, `sunset`, `night`, `desert`, `jungle`)
+  генерируются в `src/world/background.py`;
 - звуковые эффекты синтезируются в памяти в `src/audio/sound_manager.py`;
 - уровни описаны ASCII-картами в `src/world/levels.py`.
 

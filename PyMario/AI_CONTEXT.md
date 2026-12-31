@@ -2,7 +2,7 @@
 
 > Файл-память для нейросетей и разработчика. Описывает, что уже сделано,
 > как устроен проект, чем это подтверждено и что делать дальше.
-> Последняя сессия: 2026-12-30 (ветка `main`, локальные коммиты, без push).
+> Последняя сессия: 2026-12-31 (ветка `main`, 5 уровней, локальные коммиты, без push).
 
 ## 1. Общие правила работы над проектом
 
@@ -27,11 +27,13 @@
 ## 2. Что за игра
 
 **PyMario** — играбельный 2D-платформер в стиле классического Марио:
-горизонтальный скроллинг, три ASCII-уровня нарастающей сложности, физика
-прыжков с coyote time, jump buffer и переменной высотой, враги двух видов,
-интерактивные блоки, монеты, гриб-усиление, состояния `small`/`big`, HUD,
-меню, пауза, процедурный звук, экраны результатов, сохранение рекорда и
-фиксированный игровой цикл 60 Гц.
+горизонтальный скроллинг, пять ASCII-уровней нарастающей сложности (`day`,
+`sunset`, `night`, `desert`, `jungle`), физика прыжков с coyote time, jump
+buffer и переменной высотой, враги двух видов, интерактивные блоки, монеты,
+гриб-усиление, состояния `small`/`big`, кактусы-опасности, лианы и твёрдые
+пальмы, HUD с темой мира, меню с выбором стартового мира, пауза, процедурный
+звук, экраны результатов, сохранение рекорда и фиксированный игровой цикл
+60 Гц.
 
 ### Управление
 
@@ -39,17 +41,20 @@
 | --- | --- |
 | Движение | `←` / `→`, `A` / `D` |
 | Прыжок | `Space`, `↑`, `W` (удержание — высокий прыжок) |
+| Лазание по лиане | `↑`/`W` вверх, `↓`/`S` вниз (захват удержанием), `Space` — спрыгнуть |
 | Пауза / продолжить | `P`, `Esc` |
 | Рестарт уровня (в `GAME OVER`/`VICTORY` — новая игра) | `R` |
 | Подтверждение | `Enter` |
+| Выбор стартового мира в меню | `←` / `→`, `A` / `D` |
 | Выход из меню | `Esc` |
 
 ### Состояния (`GameState`)
 
 `MENU` → `PLAYING` ⇄ `PAUSED`; `PLAYING` → `LEVEL_COMPLETE` → следующий уровень
 или `VICTORY` после последнего; при нуле жизней — `GAME_OVER`. `VICTORY` на
-экране выводится как `GAME COMPLETE`. В `MENU` `Enter` начинает новую игру,
-`Esc` завершает приложение. В `PAUSED` `P`/`Esc`/`Enter` снимают паузу,
+экране выводится как `GAME COMPLETE`. В `MENU` `←`/`→` выбирают стартовый мир
+(с превью его фона), `Enter` начинает новую игру с выбранного мира, `Esc`
+завершает приложение. В `PAUSED` `P`/`Esc`/`Enter` снимают паузу,
 `R` перезапускает уровень. В `GAME_OVER` `R` начинает новую игру, `Enter`
 возвращает в меню. В `VICTORY` `Enter` возвращает в меню, `R` начинает новую игру.
 
@@ -73,37 +78,37 @@ PyMario/
 │   │   └── physics.py         # AABB, гравитация, move_and_collide, settle_on_ground
 │   ├── entities/
 │   │   ├── base.py            # Entity: float x/y, vx/vy, rect(), on_ground, alive
-│   │   ├── player.py          # Player, PlayerInput: движение, прыжок, урон, power-state
+│   │   ├── player.py          # Player, PlayerInput: движение, прыжок, лианы, урон, power-state
 │   │   ├── enemies.py         # Enemy, Goomba, Hopper, make_enemy
 │   │   └── items.py           # Coin, PoppingCoin, Mushroom, Debris, spawn_brick_debris
 │   ├── world/
-│   │   ├── tilemap.py         # TileMap: ASCII, тайлы, hit_block, bumps, draw
-│   │   ├── levels.py          # LevelDefinition, LEVELS (3 уровня), get_level_count
-│   │   └── background.py      # draw_background(surface, camera_x, theme, time)
+│   │   ├── tilemap.py         # TileMap: ASCII, темы, C/L/P/~, hazard_rects, climbable, hit_block, draw
+│   │   ├── levels.py          # LevelDefinition, LEVELS (5 уровней), get_level_count
+│   │   └── background.py      # THEMES/THEME_LABELS, кэшируемые параллакс-слои 5 тем, draw_background
 │   ├── ui/
 │   │   ├── fonts.py           # get_font, draw_text; кэш шрифтов и рендера текста
-│   │   ├── hud.py             # HUD.draw; кэшированная верхняя панель
-│   │   └── menus.py           # GameState, экраны меню/паузы/результатов, кэш панелей
+│   │   ├── hud.py             # HUD.draw(theme_name=...); кэшированная верхняя панель
+│   │   └── menus.py           # GameState, меню с выбором мира, экраны/паузы/результатов, кэш панелей
 │   └── audio/
 │       └── sound_manager.py   # SoundManager: синтез в памяти, кэш PCM, fallback
 └── tests/
     ├── __init__.py            # ставит SDL dummy-драйверы и sys.path до импорта pygame
     ├── helpers.py             # init_pygame, flat_rows, flat_tilemap, key_event
-    ├── test_physics.py        # 13 тестов
-    ├── test_tilemap.py        # 10 тестов
-    ├── test_entities.py       # 22 теста (Player, Enemy, Item)
+    ├── test_physics.py        # 14 тестов
+    ├── test_tilemap.py        # 15 тестов (маркеры C/L/P/~, темы, фоны, пальмы)
+    ├── test_entities.py       # 27 тестов (Player, лианы, Enemy, Item)
     ├── test_camera.py         # 9 тестов (включая deadzone)
-    ├── test_game.py           # 11 интеграционных тестов Game
+    ├── test_game.py           # 20 интеграционных тестов Game (кактусы, лианы, выбор мира)
     ├── test_loop.py           # 5 тестов фиксированного шага и run()
-    ├── test_sound.py          # 4 теста (fallback и кэш буферов)
+    ├── test_sound.py          # 6 тестов (fallback и кэш буферов)
     ├── test_ui.py             # 5 тестов кэширования текста/HUD/панелей
     ├── test_assets.py         # 7 тестов безопасной загрузки ассетов
     ├── test_save.py           # 11 тестов атомарного сохранения и интеграции
-    ├── test_levels.py         # 3 теста геометрии и проходимости уровней
+    ├── test_levels.py         # 4 теста геометрии, проходимости и зон приземления
     └── test_smoke.py          # 3 headless smoke-теста
 ```
 
-Всего: **103 теста**.
+Всего: **126 тестов**.
 
 ### Ключевые константы (`config.py`)
 
@@ -112,7 +117,8 @@ PyMario/
 - Игрок: `small (24, 32)` / `big (28, 44)`; `GRAVITY=2100`,
   `MAX_FALL_SPEED=900`, `PLAYER_MAX_SPEED=250`, `PLAYER_JUMP_SPEED=-760`,
   `JUMP_CUT_MULTIPLIER=0.5`, `COYOTE_TIME=0.10`, `JUMP_BUFFER_TIME=0.12`,
-  `STOMP_BOUNCE_SPEED=-530`, `STOMP_BOUNCE_HELD_SPEED=-750`.
+  `STOMP_BOUNCE_SPEED=-530`, `STOMP_BOUNCE_HELD_SPEED=-750`,
+  `CLIMB_SPEED=170.0`, `CLIMB_REGRAB_LOCK=0.25`.
 - Жизни: старт `3`, максимум `9`, `COINS_FOR_EXTRA_LIFE=100`.
   Неуязвимость после урона `2.0 с`, после респавна `1.5 с`.
 - Очки: монета `100`, монета из блока `200`, stomp `200`, кирпич `50`,
@@ -147,22 +153,41 @@ PyMario/
   кадр старта прыжка (`not jumped`), поэтому быстрый тап даёт минимальный прыжок
   выше тайла. `grow()`/`shrink()`/`take_damage()` сохраняют нижнюю грань и
   центр тела; `take_damage()` возвращает `"shrink"`, `"ignored"` или `"dead"`.
+  `PlayerInput` содержит `up`/`down`; на лиане (`tilemap.climbable_at_rect`)
+  `climbing=True`, гравитация не действует, вертикальная скорость
+  `±CLIMB_SPEED`/0, а прыжок спрыгивает с `PLAYER_JUMP_SPEED`, включает
+  `climb_lock_timer = CLIMB_REGRAB_LOCK` и `jumped_this_frame`.
+  Вне лиан поведение прыжков не изменилось.
 - **Ввод в Game**: `KEYDOWN`/`KEYUP` поддерживают `_held_keys`; прыжок ставится
-  в очередь `_jump_queued`. `_reset_input()` сбрасывает только очередь прыжка,
-  сохраняя зажатые клавиши движения при паузе/респавне.
+  в очередь `_jump_queued`, а `Space` отдельно — `_space_jump_queued`.
+  `_current_input()` на лиане трактует `↑`/`W` как лазание (не прыжок), `Space`
+  всегда прыгает/спрыгивает; вне лиан `↑`/`W`/`Space` — обычный прыжок.
+  `_reset_input()` сбрасывает только очереди прыжка, сохраняя зажатые клавиши
+  движения при паузе/респавне. В `MENU` `←`/`→` меняют `menu_level_index`.
 - **Камера**: `Camera.follow(target, dt, look_ahead=0)` плавно сглаживает
   позицию (`1 - exp(-smoothness * dt)`). При `deadzone > 0` камера не двигается,
   пока цель остаётся в пределах `±deadzone` от якоря по X; при выходе за
   границу догоняет так, чтобы цель шла по краю мёртвой зоны. `snap_to` всегда
   ставит цель точно на якорь. По умолчанию `deadzone=0.0` (совместимость с
   тестами), в `Game._load_level` передаётся `CAMERA_DEADZONE`.
-- **TileMap**: маркеры `S,g,h,o` извлекаются из сетки (клетки пустые), `F`
-  остаётся не-твёрдым тайлом и задаёт `finish_rect`. `finish_rect` начинается
-  с `y=0` и покрывает всю высоту карты (`top=0`, высота `(max_y+1)*size`),
-  поэтому флаг нельзя перепрыгнуть. `hit_block`: `?` → `U` + `"coin"`;
-  `M` → `U` + `"mushroom"`; `B` у маленького — `"brick_bump"` (остаётся `B`),
-  у большого — `" "` + `"brick_break"`; `U` → `"used"`; прочее → `None`.
-  Ошибки карты → `ValueError`.
+- **TileMap**: `TileMap(rows, tile_size=TILE_SIZE, theme="day")` хранит тему,
+  парсит маркеры `S,g,h,o` (клетки пустые), `F` (не-твёрдый, `finish_rect` от
+  `y=0` на всю высоту), `C` (cactus hazard, не твёрдый, `hazard_positions`/
+  `hazard_rects`), `L` (vine, не твёрдый, `climbable_positions`, `is_climbable`,
+  `climbable_at_rect`), `P` (твёрдый ствол пальмы, `palm_positions`) и `~`
+  (твёрдый песок). `SOLID_CHARS = "#~B?MUP[]{}"`. Кэш поверхностей тайлов
+  ключуется `(size, theme, kind, top, bottom)`. `hit_block`: `?` → `U` +
+  `"coin"`; `M` → `U` + `"mushroom"`; `B` у маленького — `"brick_bump"`
+  (остаётся `B`), у большого — `" "` + `"brick_break"`; `U` → `"used"`;
+  прочее → `None`. Ошибки карты → `ValueError`.
+- **Фоны**: `background.THEMES`/`THEME_LABELS` содержат `day`, `sunset`,
+  `night`, `desert`, `jungle` (`Grasslands`, `Midnight`, `Desert`, `Jungle` и
+  т. п.). `desert`/`jungle` рисуют кэшируемые полосатые слои из `_LAYER_CACHE`
+  (период 960 px); у джунглей есть анимированные светлячки.
+- **Кактусы**: `Game._handle_hazard_collisions()` после `tilemap.update(dt)`
+  проверяет `aabb_overlap(player.rect, hazard)` по `tilemap.hazard_rects`,
+  вызывает `player.take_damage()`, играет `"shrink"` или `_lose_life()`; при
+  неуязвимости урон игнорируется.
 - **Враги**: `Goomba` патрулирует, разворачивается у стены и на краю платформы;
   `Hopper` периодически прыгает и патрулирует. `stomp()` делает врага
   `squashed`, обнуляет скорость, запускает `death_timer=SQUASH_TIME`; после
@@ -174,12 +199,15 @@ PyMario/
   `spawn_brick_debris` (4 осколка `Debris`).
 - **Уровни** (`levels.py`): `Green Hills` (88×15, `day`, 220 с),
   `Sunset Pipes` (104×15, `sunset`, 200 с),
-  `Midnight Citadel` (118×15, `night`, 200 с). Во всех есть `S`, `F`, `?`,
+  `Midnight Citadel` (118×15, `night`, 200 с),
+  `Scorching Dunes` (92×15, `desert`, 210 с),
+  `Emerald Canopy` (100×15, `jungle`, 220 с). Во всех есть `S`, `F`, `?`,
   `M`, `B`, трубы `[ ] { }`, монеты и оба вида врагов. После каждой
-  приподнятой платформы/трубы до следующей ямы ≥7 тайлов земли (иначе прыжок
-  на полной скорости с трубы уносит в яму). Ямы шириной до 3 тайлов и
-  перепрыгиваются с разбега. Клетки уровня 1 `(12,9)="?"`, `(13,9)="B"`,
-  `(14,9)="M"` и пол в строке 13 используются тестами `test_game.py`.
+  приподнятой платформы/трубы/пальмы до следующей ямы ≥7 тайлов земли, а две
+  клетки приземления после ямы в desert/jungle свободны от твёрдых тайлов и
+  кактусов. Ямы шириной до 3 тайлов перепрыгиваются с разбега. Клетки уровня 1
+  `(12,9)="?"`, `(13,9)="B"`, `(14,9)="M"` и пол в строке 13 используются
+  тестами `test_game.py`. В пустыне есть `~`, `C`, `P`; в джунглях — `L` и `P`.
 - **Звук**: `SoundManager(enabled=True)` синтезирует эффекты `jump`, `coin`,
   `stomp`, `death`, `victory`, `powerup`, `shrink`, `bump`, `break`, `oneup`.
   PCM-буферы кэшируются в `_BUFFER_CACHE` по `(sample_rate, channels, name)`.
@@ -189,7 +217,12 @@ PyMario/
   `HUD` один раз создаёт полупрозрачную панель; `menus._dim` и `menus._panel`
   кэшируют поверхности по размеру/цветам (лимит 24 записи). `draw_main_menu`,
   `draw_game_over`, `draw_victory` принимают `high_score: int = 0` и показывают
-  лучший счёт (`BEST SCORE`).
+  лучший счёт (`BEST SCORE`). `draw_main_menu` дополнительно принимает
+  `selected_level`, `total_levels`, `level_name`, `theme_label` и показывает
+  выбранный мир; `draw_level_complete` — опциональные `level_name`,
+  `theme_label`, `next_level_name`. `HUD.draw` принимает `theme_name=""` и
+  выводит `WORLD n/N - THEME`. `Game.start_new_game(start_index=0)` позволяет
+  стартовать с выбранного мира.
 - **Рекорд**: `src/save.py`: `load_high_score(path|None) -> int`,
   `save_high_score(path|None, score) -> bool`, `default_save_path()` (учитывает
   `PYMARIO_SAVE_PATH`, иначе `~/.pymario_save.json`). Невалидный JSON/типы/файл →
@@ -237,31 +270,58 @@ PyMario/
 10. `docs: update README, DEVLOG, CREDITS, AGENTS and AI_CONTEXT` — эта
     документация.
 
-## 5. Проверка и результаты
+## 5. Что сделано в третьей сессии (2026-12-31)
 
-- `cd PyMario && python3 -m unittest discover -s tests` — **Ran 103 tests, OK**
-  (~1.0 с, headless).
-- `python3 -m py_compile` всех `.py`-файлов — без ошибок (проверено при
-  изменениях).
-- Headless smoke (README-команда): `Game(save_path=None)` → `Enter` → 30 кадров
-  `advance(1/60) + draw() + display.flip()` — OK.
-- Замер производительности отрисовки (960×540, dummy video/audio, среднее за
-  1200 кадров, `pygame-ce 2.5.8`):
+Добавлены две новые темы с процедурными фонами, два играбельных уровня,
+новые механики и тесты. Всего 8 коммитов кода/тестов + docs-коммит:
 
-  | Состояние | До сессии | После |
-  | --- | ---: | ---: |
-  | `MENU` | 0.90 мс | 0.61 мс |
-  | `PLAYING` | 0.81 мс | 0.83 мс |
-  | `PAUSED` | 1.64 мс | 1.19 мс |
-  | `LEVEL_COMPLETE` | 1.82 мс | 1.24 мс |
-  | `GAME_OVER` | 1.73 мс | 1.33 мс |
-  | `VICTORY` | 1.92 мс | 1.37 мс |
+1. `a1b0e70` `perf(world): share tile surface cache and cache coin animation frames`
+   — общий кэш поверхностей тайлов и кадров монеты.
+2. `6de17a0` `feat(world): add desert and jungle theme palettes and cached parallax backgrounds`
+   — темы `desert`/`jungle`, `THEME_LABELS`, кэш слоёв `_LAYER_CACHE`,
+   дюны/месы/кактусы и ярусы джунглей со светлячками.
+3. `a75390c` `feat(world): parse and render cactus, palm, vine and sand markers with themed tiles`
+   — маркеры `~`, `C`, `L`, `P`, `hazard_rects`, `is_climbable`,
+   `climbable_at_rect`, тематические тайлы и `TileMap.theme`.
+4. `c179857` `feat(levels): add Scorching Dunes desert level with cactus contact hazards`
+   — уровень 4, интеграция `TileMap(theme=...)` и урон от кактусов с
+   неуязвимостью в `Game._handle_hazard_collisions()`.
+5. `6abc6ca` `feat(levels): add Emerald Canopy jungle level with climbable vines and solid palms`
+   — уровень 5, лазание по лианам (`PlayerInput.up/down`, `CLIMB_SPEED`,
+   `CLIMB_REGRAB_LOCK`), твёрдые пальмы, тест лазания.
+6. `16bc19d` `feat(ui): show theme labels, selectable starting world, and updated controls`
+   — выбор стартового мира в меню, тема в HUD, названия уровней на
+   `LEVEL COMPLETE`, обновлённые подсказки управления.
+7. `837c8b9` `test(world): cover new markers, cactus hazards, vine climbing, palms and background caching`
+   — новые тесты маркеров, фонов, кактусов, лиан, выбора мира и зон
+   приземления.
+8. `4e04291` `fix(levels): keep desert and jungle pit landing zones clear of palms and hazards`
+   — исправлена расстановка пальм/кактусов после ям.
+9. `docs: update README, DEVLOG, CREDITS, AGENTS and AI_CONTEXT for the new worlds`
+   — эта документация.
 
-  300 кадров `advance + draw` в `PLAYING`: 0.265 с (~0.88 мс/кадр).
-- Проверка геометрии: все ямы шириной 3 тайла перепрыгиваются с разбега;
-  после всех приподнятых платформ/труб до следующей ямы ≥7 тайлов земли;
-  геометрический бот (временный скрипт вне репозитория) проходит все 3 уровня
-  при удержании прыжка 10/16/24/32 кадра.
+## 6. Проверка и результаты
+
+- `cd PyMario && python3 -m unittest discover -s tests` — **Ran 126 tests, OK**
+  (~1.2–1.3 с, headless, `pygame-ce 2.5.8`, Python 3.12.3).
+- `python3 -m py_compile` всех `.py`-файлов — без ошибок.
+- Геометрический бот (временный скрипт вне репозитория) проходит
+  `Scorching Dunes` за 746 кадров и `Emerald Canopy` за 840 кадров, заканчивая
+  `LEVEL_COMPLETE`/`VICTORY` без потерь жизней.
+- Headless-замер отрисовки (960×540, dummy video/audio, 300 кадров, среднее на
+  кадр):
+
+  | Уровень | Тема | `advance + draw`, мс | только `draw`, мс |
+  | --- | --- | ---: | ---: |
+  | Green Hills | `day` | 0.87 | 0.76 |
+  | Sunset Pipes | `sunset` | 0.88 | 0.75 |
+  | Midnight Citadel | `night` | 0.98 | 0.83 |
+  | Scorching Dunes | `desert` | 1.36 | 1.27 |
+  | Emerald Canopy | `jungle` | 1.88 | 1.77 |
+
+  Отдельно по фонам (300 кадров, только `draw_background`): `day` ~0.45 мс,
+  `sunset` ~0.43 мс, `night` ~0.53 мс, `desert` ~1.01 мс, `jungle` ~1.45 мс.
+  Меню с выбором мира — ~1.01 мс на кадр.
 - `git status --short` после коммитов — чисто; изменения только в `PyMario/`,
   push не выполнялся.
 
@@ -286,7 +346,7 @@ pygame.quit()
 PY
 ```
 
-## 6. Решения и ограничения
+## 7. Решения и ограничения
 
 - `pytest` отсутствует — тесты на `unittest`.
 - Звук синтезируется в памяти; при ошибке инициализации mixer игра не падает.
@@ -298,16 +358,20 @@ PY
 - Тесты `test_game.py` используют `Game(..., sound_enabled=False)` без
   `save_path`, поэтому на диск не пишут; `main()` сохраняет рекорд в домашний
   каталог (или `PYMARIO_SAVE_PATH`).
+- Кактус — статическая контактная опасность (не твёрдый тайл), урон идёт через
+  существующий `take_damage()`/неуязвимость. Лиана захватывается удержанием
+  `↑`/`↓` и отпускается прыжком; на лиане `↑`/`W` не прыгают, а лезут вверх.
+  Пальма `P` — твёрдый тайл, крона рисуется процедурно на верхнем тайле.
 - Геймпад, переназначение клавиш, сохранение прогресса уровней и настройки
   громкости пока не реализованы.
 
-## 7. Возможные следующие шаги
+## 8. Возможные следующие шаги
 
 - Ручной плейтест в обычном окне с реальным звуком: проверить громкость,
-  ощущение управления после изменения jump cut и работу VSync на разных драйверах.
+  ощущение управления, лазание по лианам и работу VSync на разных драйверах.
 - Добавить настройки звука/управления и сохранение прогресса (сейчас
   сохраняется только рекорд).
-- Новый контент: больше уровней/врагов, анимации спрайтов, босс, бонусные
-  комнаты.
+- Новый контент: больше уровней/врагов, движущиеся платформы, анимации
+  спрайтов, босс, бонусные комнаты.
 - При желании — бенчмарк с реальным выводом изображения (не dummy) и проверка
   удержания 60 FPS на слабом железе.
