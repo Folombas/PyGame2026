@@ -2,8 +2,8 @@
   "level_count": 5,
   "themes": ["day", "sunset", "night", "desert", "jungle"],
   "markers": ["#", "S", "F", "~", "B", "?", "M", "U", "P", "[", "]", "{", "}", "C", "L"],
-  "tests": 135,
-  "head": "700d2ab",
+  "tests": 140,
+  "head": "7e2a8db",
   "dirty": false,
   "perf_note": "headless SDL dummy, 960x540",
   "blood_required": false

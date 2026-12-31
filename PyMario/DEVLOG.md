@@ -211,3 +211,70 @@
 - Обновлены `README.md`, `AI_CONTEXT.md`, `AGENTS.md`, `CREDITS.md` и этот
   `DEVLOG.md` (пять уровней, новые маркеры, управление лианами, выбор мира,
   кэши, тесты, замеры).
+
+## 2026-12-31 — четвёртая сессия: харденинг, Blood-инструменты, регрессии и handoff
+
+### Лианы и кактусы
+
+- `TileMap.climbable_bounds_at_rect` находит непрерывный вертикальный сегмент
+  лианы; на лиане горизонтальный ввод обнуляет `vx` и не стаскивает героя,
+  удержание `↑`/`↓` на верхнем/нижнем краю сегмента не проносит сквозь него,
+  `Space` спрыгивает с полной скоростью прыжка, звуком `jump` и re-grab
+  lock `0.25 с`; вне лиан `↑`/`W` остаются прыжком.
+- `Game._handle_hazard_collisions` останавливается после первого урона за кадр:
+  перекрытие нескольких клеток кактуса не вызывает `take_damage()` повторно и
+  не списывает жизнь дважды; lethal-контакт возрождает ровно один раз.
+- Тесты врагов у пальм/лиан/кактусов подтверждают, что Goomba поворачивает у
+  твёрдого ствола пальмы, а не-твёрдые `C`/`L` не ломают патруль и опору.
+- Коммиты:
+  - `25955a0 fix(player): harden vine climbing bounds, re-grab lock and horizontal input`;
+  - `3168a3a fix(world): enforce one cactus hit per frame and cover enemy patrols near props`.
+
+### Кэши фонов и производительность
+
+- `_GRADIENT_CACHE` ограничен 16 записями, `_LAYER_CACHE` — 12 записями;
+  добавлен `_LAYER_CLIPS` с `get_bounding_rect()`, `_blit_layer` блитит только
+  видимый горизонтальный диапазон и непрозрачные вертикальные границы слоя.
+- Для звёзд/светлячков заранее рассчитаны радиусы, цвета и LUT яркости, убраны
+  лишние аллокации в расчётах; меню/оверлеи используют ширину поверхности.
+- Коммит: `54d3e89 perf(world): bound background caches and trim parallax blits and firefly allocations`.
+
+### UI и выбор мира
+
+- `R` в `GAME OVER`/`VICTORY` начинает новую игру с выбранного в меню мира, а
+  не с первого; `menu_level_index` нормализуется по модулю при отрисовке;
+  выбранный мир сохраняется после возврата в меню и обновляется в сохранении
+  рекорда.
+- Подсказки управления в меню обновлены: `CLIMB VINE: W/S or UP/DOWN`,
+  `JUMP OFF: SPACE`, `A / D or LEFT / RIGHT - SELECT WORLD`; число миров
+  берётся из `get_level_count()`, захардкоженного `3 WORLDS` нет.
+- Коммит: `700d2ab fix(ui): keep selected world across restarts and polish menu controls`.
+
+### Blood-инструменты и проверки
+
+- Добавлены `tools/blood/package.blood`, `handoff.blood` (JSON-схема Handoff,
+  валидация 5 уровней/5 тем/≥12 маркеров/тестов/HEAD/`blood_required=false`),
+  `state.example.json`, `scripts/check.sh` и `docs/TOOLING.md`.
+- Blood CLI в окружении установлен: `/home/sasha/.blood/bin/blood`,
+  `blood 0.0.26 (#9278c48e, store vintage #33f2e756)`; `blood check` — ok,
+  `blood test` — 2 passed, `blood run -- state.example.json` — текстовая сводка
+  `PyMario contract OK`. Blood остаётся pre-alpha и dev-only; без CLI
+  `scripts/check.sh` печатает skip и завершается успешно.
+- Коммит: `20340f6 feat(tooling): add optional Blood handoff contract and local check wrapper`.
+
+### Тесты и документация
+
+- Добавлены `tests/test_regressions.py` (5 тестов: все 5 тем/маркеров, выбор и
+  запуск каждого мира, отрисовка всех фонов headless, согласованность
+  Blood-контракта/доки/скрипта, отсутствие ссылок runtime на Blood), а также
+  регрессии лиан, кактусов, врагов, кэшей фонов, UI-текстов и выбранного мира.
+- Коммит: `7e2a8db test(gameplay): add regressions for all themes, selection flow and optional Blood contracts`.
+- Итог: **140 тестов** на `unittest`, ~1.3 с headless; `py_compile` всех
+  `.py`-файлов — без ошибок.
+- Headless-замер (960×540, dummy video/audio, 400 кадров, среднее на кадр):
+  `advance + draw` — Green Hills 0.78 мс, Sunset Pipes 0.76, Midnight Citadel
+  0.84, Scorching Dunes 0.82, Emerald Canopy 1.32; только `draw_background` —
+  0.57 / 0.50 / 0.58 / 0.54 / 1.10 мс; меню — 0.97 мс.
+- Добавлен `AI_HANDOFF.md`; синхронизированы `README.md`, `AI_CONTEXT.md`,
+  `AGENTS.md`, `CREDITS.md`, `docs/TOOLING.md`, `tools/blood/state.example.json`
+  и этот `DEVLOG.md` (седьмой docs-коммит сессии).

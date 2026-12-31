@@ -67,9 +67,16 @@ PyMario/
 ├── requirements.txt           # pygame-ce>=2.5.0
 ├── README.md                  # пользовательская документация (русский)
 ├── AI_CONTEXT.md              # этот файл
+├── AI_HANDOFF.md              # краткая сводка-передача для следующей AI-модели
 ├── DEVLOG.md                  # журнал сессий и замеров
 ├── CREDITS.md                 # источники графики/звука, шрифты, лицензии
 ├── AGENTS.md                  # правила и инварианты для AI-агентов
+├── docs/
+│   └── TOOLING.md             # опциональный dev-only Blood-контракт и лимиты
+├── scripts/
+│   └── check.sh               # unittest + Blood (если установлен), иначе skip
+├── tools/
+│   └── blood/                 # package.blood, handoff.blood, state.example.json
 ├── src/
 │   ├── assets.py              # load_image/load_font/load_sound + процедурный fallback
 │   ├── save.py                # JSON-рекорд: load_high_score, save_high_score, atomic
@@ -95,20 +102,21 @@ PyMario/
     ├── __init__.py            # ставит SDL dummy-драйверы и sys.path до импорта pygame
     ├── helpers.py             # init_pygame, flat_rows, flat_tilemap, key_event
     ├── test_physics.py        # 14 тестов
-    ├── test_tilemap.py        # 15 тестов (маркеры C/L/P/~, темы, фоны, пальмы)
-    ├── test_entities.py       # 27 тестов (Player, лианы, Enemy, Item)
+    ├── test_tilemap.py        # 16 тестов (маркеры C/L/P/~, темы, фоны, кэши, пальмы)
+    ├── test_entities.py       # 31 тест (Player, лианы, Enemy, Item)
     ├── test_camera.py         # 9 тестов (включая deadzone)
-    ├── test_game.py           # 20 интеграционных тестов Game (кактусы, лианы, выбор мира)
+    ├── test_game.py           # 22 интеграционных теста Game (кактусы, лианы, выбор мира)
     ├── test_loop.py           # 5 тестов фиксированного шага и run()
     ├── test_sound.py          # 6 тестов (fallback и кэш буферов)
-    ├── test_ui.py             # 5 тестов кэширования текста/HUD/панелей
+    ├── test_ui.py             # 6 тестов кэширования текста/HUD/панелей и текстов меню
     ├── test_assets.py         # 7 тестов безопасной загрузки ассетов
-    ├── test_save.py           # 11 тестов атомарного сохранения и интеграции
+    ├── test_save.py           # 12 тестов атомарного сохранения и интеграции
     ├── test_levels.py         # 4 теста геометрии, проходимости и зон приземления
+    ├── test_regressions.py    # 5 тестов тем, выбора миров и Blood/handoff-контрактов
     └── test_smoke.py          # 3 headless smoke-теста
 ```
 
-Всего: **126 тестов**.
+Всего: **140 тестов**.
 
 ### Ключевые константы (`config.py`)
 
@@ -174,7 +182,8 @@ PyMario/
   парсит маркеры `S,g,h,o` (клетки пустые), `F` (не-твёрдый, `finish_rect` от
   `y=0` на всю высоту), `C` (cactus hazard, не твёрдый, `hazard_positions`/
   `hazard_rects`), `L` (vine, не твёрдый, `climbable_positions`, `is_climbable`,
-  `climbable_at_rect`), `P` (твёрдый ствол пальмы, `palm_positions`) и `~`
+  `climbable_at_rect`, `climbable_bounds_at_rect`), `P` (твёрдый ствол пальмы,
+  `palm_positions`) и `~`
   (твёрдый песок). `SOLID_CHARS = "#~B?MUP[]{}"`. Кэш поверхностей тайлов
   ключуется `(size, theme, kind, top, bottom)`. `hit_block`: `?` → `U` +
   `"coin"`; `M` → `U` + `"mushroom"`; `B` у маленького — `"brick_bump"`
@@ -183,11 +192,19 @@ PyMario/
 - **Фоны**: `background.THEMES`/`THEME_LABELS` содержат `day`, `sunset`,
   `night`, `desert`, `jungle` (`Grasslands`, `Midnight`, `Desert`, `Jungle` и
   т. п.). `desert`/`jungle` рисуют кэшируемые полосатые слои из `_LAYER_CACHE`
-  (период 960 px); у джунглей есть анимированные светлячки.
+  (период 960 px, лимит 12 записей) с клипами `_LAYER_CLIPS`; `_GRADIENT_CACHE`
+  ограничен 16 записями; у джунглей есть анимированные светлячки с LUT цветов.
 - **Кактусы**: `Game._handle_hazard_collisions()` после `tilemap.update(dt)`
   проверяет `aabb_overlap(player.rect, hazard)` по `tilemap.hazard_rects`,
   вызывает `player.take_damage()`, играет `"shrink"` или `_lose_life()`; при
-  неуязвимости урон игнорируется.
+  неуязвимости урон игнорируется. За кадр обрабатывается не более одного
+  контакта (`break` после первого урона), поэтому перекрытие нескольких
+  hazard-клеток не вызывает двойного урона.
+- **Лианы**: `climbable_bounds_at_rect(rect)` возвращает `(top, bottom)`
+  непрерывного сегмента; на лиане `vx` обнуляется, вертикальное движение
+  ограничено краями сегмента, удержание на краю не уносит героя сквозь него;
+  `Space` спрыгивает с `PLAYER_JUMP_SPEED`, `jumped_this_frame=True` и
+  `CLIMB_REGRAB_LOCK`.
 - **Враги**: `Goomba` патрулирует, разворачивается у стены и на краю платформы;
   `Hopper` периодически прыгает и патрулирует. `stomp()` делает врага
   `squashed`, обнуляет скорость, запускает `death_timer=SQUASH_TIME`; после
@@ -300,28 +317,61 @@ PyMario/
 9. `docs: update README, DEVLOG, CREDITS, AGENTS and AI_CONTEXT for the new worlds`
    — эта документация.
 
-## 6. Проверка и результаты
+## 6. Что сделано в четвёртой сессии (2026-12-31)
 
-- `cd PyMario && python3 -m unittest discover -s tests` — **Ran 126 tests, OK**
-  (~1.2–1.3 с, headless, `pygame-ce 2.5.8`, Python 3.12.3).
+Харденинг краевых случаев, опциональные Blood-инструменты, регрессии и handoff;
+6 коммитов кода/тестов/инструментов + docs-коммит:
+
+1. `25955a0` `fix(player): harden vine climbing bounds, re-grab lock and horizontal input`
+   — `climbable_bounds_at_rect`, удержание на краях лианы, `vx=0` на лиане,
+   корректный прыжок/звук при спрыгивании, re-grab lock; тесты в
+   `test_entities.py`, `test_game.py`, `test_tilemap.py`.
+2. `3168a3a` `fix(world): enforce one cactus hit per frame and cover enemy patrols near props`
+   — один `take_damage()` за кадр из `_handle_hazard_collisions`, тесты
+   перекрывающихся кактусов и врагов у пальм/лиан/кактусов.
+3. `54d3e89` `perf(world): bound background caches and trim parallax blits and firefly allocations`
+   — лимиты `_GRADIENT_CACHE`/`_LAYER_CACHE`, `_LAYER_CLIPS`, клипованный
+   `_blit_layer`, LUT цветов звёзд/светлячков; тест границ кэшей.
+4. `700d2ab` `fix(ui): keep selected world across restarts and polish menu controls`
+   — `R` в `GAME OVER`/`VICTORY` стартует выбранный мир, нормализация индекса
+   меню, динамические тексты и подсказки управления; тесты `test_ui.py`,
+   `test_save.py`.
+5. `20340f6` `feat(tooling): add optional Blood handoff contract and local check wrapper`
+   — `tools/blood/` (`package.blood`, `handoff.blood`, `state.example.json`),
+   `scripts/check.sh`, `docs/TOOLING.md`; Blood dev-only, при отсутствии CLI
+   шаг пропускается. Проверено установленным `blood 0.0.26`: `check` ok,
+   `test` 2 passed, `run` печатает сводку.
+6. `7e2a8db` `test(gameplay): add regressions for all themes, selection flow and optional Blood contracts`
+   — новый `tests/test_regressions.py` (5 тестов) и обновлён docstring
+   `test_levels.py`.
+7. Финальный docs-коммит сессии — `HEAD`: `AI_HANDOFF.md` и синхронизация
+   `README.md`, `AI_CONTEXT.md`, `AGENTS.md`, `DEVLOG.md`, `CREDITS.md`,
+   `docs/TOOLING.md`, `tools/blood/state.example.json`.
+
+## 7. Проверка и результаты
+
+- `cd PyMario && python3 -m unittest discover -s tests` — **Ran 140 tests, OK**
+  (~1.3 с, headless, `pygame-ce 2.5.8`, Python 3.12.3).
 - `python3 -m py_compile` всех `.py`-файлов — без ошибок.
+- `./scripts/check.sh` — unittest OK; Blood установлен (`0.0.26`), `blood check`
+  ok, `blood test` 2 passed, `blood run -- state.example.json` печатает
+  `PyMario contract OK`; при отсутствии `blood` в `PATH` шаг пропускается и
+  скрипт завершается успешно (проверено с урезанным `PATH`).
 - Геометрический бот (временный скрипт вне репозитория) проходит
   `Scorching Dunes` за 746 кадров и `Emerald Canopy` за 840 кадров, заканчивая
   `LEVEL_COMPLETE`/`VICTORY` без потерь жизней.
-- Headless-замер отрисовки (960×540, dummy video/audio, 300 кадров, среднее на
-  кадр):
+- Headless-замер отрисовки (960×540, dummy video/audio, 400 кадров после
+  прогрева, среднее на кадр):
 
-  | Уровень | Тема | `advance + draw`, мс | только `draw`, мс |
-  | --- | --- | ---: | ---: |
-  | Green Hills | `day` | 0.87 | 0.76 |
-  | Sunset Pipes | `sunset` | 0.88 | 0.75 |
-  | Midnight Citadel | `night` | 0.98 | 0.83 |
-  | Scorching Dunes | `desert` | 1.36 | 1.27 |
-  | Emerald Canopy | `jungle` | 1.88 | 1.77 |
+  | Уровень | Тема | `advance + draw`, мс | только `draw`, мс | `draw_background`, мс |
+  | --- | --- | ---: | ---: | ---: |
+  | Green Hills | `day` | 0.78 | 0.69 | 0.57 |
+  | Sunset Pipes | `sunset` | 0.76 | 0.70 | 0.50 |
+  | Midnight Citadel | `night` | 0.84 | 0.78 | 0.58 |
+  | Scorching Dunes | `desert` | 0.82 | 0.74 | 0.54 |
+  | Emerald Canopy | `jungle` | 1.32 | 1.48 | 1.10 |
 
-  Отдельно по фонам (300 кадров, только `draw_background`): `day` ~0.45 мс,
-  `sunset` ~0.43 мс, `night` ~0.53 мс, `desert` ~1.01 мс, `jungle` ~1.45 мс.
-  Меню с выбором мира — ~1.01 мс на кадр.
+  Меню с выбором мира — ~0.97 мс на кадр.
 - `git status --short` после коммитов — чисто; изменения только в `PyMario/`,
   push не выполнялся.
 
@@ -346,7 +396,7 @@ pygame.quit()
 PY
 ```
 
-## 7. Решения и ограничения
+## 8. Решения и ограничения
 
 - `pytest` отсутствует — тесты на `unittest`.
 - Звук синтезируется в памяти; при ошибке инициализации mixer игра не падает.
@@ -362,10 +412,15 @@ PY
   существующий `take_damage()`/неуязвимость. Лиана захватывается удержанием
   `↑`/`↓` и отпускается прыжком; на лиане `↑`/`W` не прыгают, а лезут вверх.
   Пальма `P` — твёрдый тайл, крона рисуется процедурно на верхнем тайле.
+- Выбранный в меню стартовый мир сохраняется при `R` в `GAME OVER`/`VICTORY`
+  и при возврате в меню; число миров везде берётся из `get_level_count()`.
+- Blood (`tools/blood/`, `docs/TOOLING.md`, `scripts/check.sh`) — pre-alpha
+  dev-only инструмент, не runtime-зависимость; его отсутствие/поломка не должны
+  менять поведение игры или Python-тестов.
 - Геймпад, переназначение клавиш, сохранение прогресса уровней и настройки
   громкости пока не реализованы.
 
-## 8. Возможные следующие шаги
+## 9. Возможные следующие шаги
 
 - Ручной плейтест в обычном окне с реальным звуком: проверить громкость,
   ощущение управления, лазание по лианам и работу VSync на разных драйверах.
