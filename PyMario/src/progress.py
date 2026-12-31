@@ -379,11 +379,201 @@ def progress_state_from_save_section(section: Dict[str, Any]) -> ProgressState:
 # Public API exposure for tests / integration
 # ---------------------------------------------------------------------------
 
-__all__ = [
-    "ProgressState", "AchievementId", "RewardId", "DEFAULT_STATS",
-    "is_achievement_unlocked", "grant_reward",
-    "on_coin_collected", "on_enemy_stomped", "on_player_damaged",
-    "on_vine_climb", "on_level_completed", "on_level_start",
-    "progress_state_to_save_section", "progress_state_from_save_section",
-    "current_daily_challenges", "DEFAULT_STATS",
-]
+# ---------------------------------------------------------------------------
+# Code-table: daily challenge descriptions, achievement names, reward descriptions.
+# These are the "hard-coded" defaults that the game ships with.  A developer
+# may optionally place ``assets/progress/content.json`` alongside the game;
+# its keys override the matching entries below (deep merge).  If the file is
+# missing or corrupt the code-table defaults are used — no crash, no network.
+# ---------------------------------------------------------------------------
+
+#: Daily challenge description templates — one of these is picked per day
+#   based on the deterministic seed.
+DAILY_DESCRIPTIONS: tuple[str, ...] = (
+    "Collect 15 coins in a day level",
+    "Stomp 3 enemies in a sunset level",
+    "Climb 5 vines in a night level",
+    "Clear a desert level without taking damage",
+    "Collect 20 coins in a jungle level",
+)
+
+#: Achievement human-readable names.
+ACHIEVEMENT_NAMES: dict[AchievementId, str] = {
+    AchievementId.COLLECT_100_COINS: "Collector",
+    AchievementId.STOMP_50_ENEMIES: "Stomper",
+    AchievementId.CLIMB_50_VINES: "Vine Climber",
+    AchievementId.THEME_DAY: "Day Disciple",
+    AchievementId.THEME_JUNGLE: "Jungle Jumper",
+    # fall‑back entries for any future AchievementId not explicitly listed:
+    # (the progress system never crashes if a name is missing; it shows the id).
+}
+
+#: Reward human-readable descriptions.
+REWARD_NAMES: dict[RewardId, str] = {
+    RewardId.SCORE_BONUS_100: "Score +100",
+    RewardId.EXTRA_LIFE_CAP: "Life cap increased to 9",
+    RewardId.BADGE_VINE_MASTER: "Vine Master Badge",
+    RewardId.BADGE_SPEED_RUNNER: "Speed Runner Badge",
+}
+
+# ---------------------------------------------------------------------------
+# Optional local content override: assets/progress/content.json
+# ---------------------------------------------------------------------------
+
+_PROGRESS_CONTENT_PATH = __import__("pathlib").Path(__file__).resolve().parent.parent / "assets" / "progress" / "content.json"
+
+
+def _load_content_override() -> dict:
+    """Return the content-overlay dict from ``assets/progress/content.json``,
+    or an empty dict if the file is absent / corrupt.
+
+    The overlay is deep-merged into the code‑table defaults
+    (DAILY_DESCRIPTIONS, ACHIEVEMENT_NAMES, REWARD_NAMES).
+    """
+    try:
+        p = _PROGRESS_CONTENT_PATH
+        if not p.is_file():
+            return {}
+        with p.open("r", encoding="utf-8") as f:
+            data = json.load(f)
+        if not isinstance(data, dict):
+            return {}
+        return data
+    except (OSError, ValueError, json.JSONDecodeError):
+        return {}
+
+
+_CONTENT_OVERRIDE = _load_content_override()
+
+
+def _apply_content_override(descriptions: tuple[str, ...],
+                            achievements: dict,
+                            rewards: dict) -> tuple:
+    """Deep‑merge *_CONTENT_OVERRIDE* into the three code‑tables.
+
+    The override file may contain some or all of the following keys:
+    - ``daily_descriptions``: tuple[str, ...]  (replaces/extends DAILY_DESCRIPTIONS)
+    - ``achievement_names``: dict  (overrides specific AchievementId names)
+    - ``reward_names``: dict  (overrides specific RewardId names)
+    """
+    override = _CONTENT_OVERRIDE
+    if not override:
+        return descriptions, achievements, rewards
+
+    # Daily descriptions
+    if "daily_descriptions" in override:
+        try:
+            od = tuple(override["daily_descriptions"])  # type: ignore[assignment]
+            if len(od) > 0:
+                descriptions = od
+        except (TypeError, ValueError):
+            pass
+
+    # Achievement names
+    if "achievement_names" in override:
+        try:
+            anh = override["achievement_names"]  # type: ignore[assignment]
+            if isinstance(anh, dict):
+                achievements = {**achievements, **anh}
+        except (TypeError, ValueError):
+            pass
+
+    # Reward names
+    if "reward_names" in override:
+        try:
+            rnh = override["reward_names"]  # type: ignore[assignment]
+            if isinstance(rnh, dict):
+                rewards = {**rewards, **rnh}
+        except (TypeError, ValueError):
+            pass
+
+    return descriptions, achievements, rewards
+
+
+# Apply any override at import time so the global tables are already adjusted.
+DAILY_DESCRIPTIONS, ACHIEVEMENT_NAMES, REWARD_NAMES = _apply_content_override(
+    DAILY_DESCRIPTIONS, ACHIEVEMENT_NAMES, REWARD_NAMES)
+
+
+def get_daily_descriptions() -> tuple[str, ...]:
+    """Return the (possibly override‑adjusted) daily description tuple."""
+    return DAILY_DESCRIPTIONS
+
+
+def get_achievement_name(aid: AchievementId) -> str:
+    """Return the human-readable name for an ``AchievementId\", falling back
+    to the id name if nothing is registered."""
+    return ACHIEVEMENT_NAMES.get(aid, aid.name)
+
+
+def get_reward_name(rid: RewardId) -> str:
+    """Return the human-readable name for a ``RewardId\", falling back to the
+    id name if nothing is registered."""
+    return REWARD_NAMES.get(rid, rid.name)
+
+
+def _badge_surface(size: int, color: tuple[int, int, int], badge_text: str) -> pygame.Surface:
+    """Return a small cached badge surface with the given text centred on it.
+
+    The surface is ``size × size`` pixels.  The colour fills the background
+    and the text is rendered in black (for maximum contrast against any
+    background).  The result is cached per ``(size, color, text)`` so that
+    repeated calls do not re‑allocate font surfaces.
+    """
+    # --- simple per-instance cache (good enough for a small game) ---
+    cache_key = (size, color, badge_text)
+    if not hasattr(_badge_surface, "cache"):
+        _badge_surface.cache: dict = {}
+    if cache_key in _badge_surface.cache:
+        return _badge_surface.cache[cache_key]
+
+    # font size scales with badge size
+    font = pygame.font.get_default_font()
+    small_font = pygame.font.Font(font, max(1, size // 3))
+    surf = pygame.Surface((size, size), pygame.SRCALPHA)
+    # background
+    surf.fill(color)
+    # text
+    text_surf = small_font.render(badge_text, True, (0, 0, 0))
+    text_rect = text_surf.get_rect(center=(size // 2, size // 2))
+    surf.blit(text_surf, text_rect)
+    _badge_surface.cache[cache_key] = surf
+    return surf
+
+
+def badge_for_achievement(aid: AchievementId, size: int = 32) -> pygame.Surface:
+    """Return a badge surface for the given achievement id.
+
+    The badge colour is derived from the achievement id name; if the name is
+    unknown a neutral grey is used.
+    """
+    name = aid.name.lower()
+    # very rough colour mapping by keyword
+    if "vine" in name:
+        color = (139, 69, 19)  # brown
+    elif "coin" in name or "collect" in name:
+        color = (255, 215, 0)  # gold
+    elif "stomp" in name:
+        color = (139, 0, 0)  # dark red
+    elif "day" in name:
+        color = (135, 206, 235)  # sky blue
+    elif "jungle" in name:
+        color = (34, 139, 34)  # forest green
+    else:
+        color = (100, 100, 100)  # neutral grey
+    badge_text = get_achievement_name(aid)
+    return _badge_surface(size, color, badge_text)
+
+
+def unlock_jingle() -> None:
+    """Play a short reward‑unlock jingle via the global SoundManager.
+
+    If SoundManager is unavailable the call is silently ignored.
+    """
+    from src.audio.sound_manager import SoundManager
+    try:
+        sm = SoundManager(enabled=True)
+        if sm.available:
+            sm.play("powerup")  # reuse existing power-up synth as jingle
+    except Exception:  # broad, never crash the game
+        pass
