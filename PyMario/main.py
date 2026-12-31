@@ -511,12 +511,17 @@ class Game:
         for hazard in self.tilemap.hazard_rects:
             if not aabb_overlap(player.rect, hazard):
                 continue
+            # One damaging contact per frame is enough: a shrink grants
+            # invulnerability and a lethal hit respawns the run. Stopping here
+            # also prevents stacked cactus cells from calling take_damage()
+            # repeatedly during the same simulation step.
             outcome = player.take_damage()
             if outcome == "shrink":
                 self.sound.play("shrink")
             elif outcome == "dead":
                 self._lose_life()
                 return True
+            break
         return False
 
     def _update_playing(self, dt: float) -> None:

@@ -581,6 +581,66 @@ class EnemyTests(unittest.TestCase):
         self.assertLessEqual(goomba.x, 6 * TILE_SIZE - Goomba.WIDTH + 1e-6)
         self.assertAlmostEqual(goomba.y, stand_y)
 
+    def test_enemies_turn_at_palms_and_cross_non_solid_hazard_and_vine(self) -> None:
+        rows = (
+            "            ",
+            "            ",
+            "            ",
+            "            ",
+            " S  P C L   ",
+            "############",
+        )
+        tilemap = TileMap(rows, theme="jungle")
+        floor_top = 5 * TILE_SIZE
+        stand_y = float(floor_top - Goomba.HEIGHT)
+        # A Goomba walking right into the solid palm trunk turns around.
+        blocker = Goomba(2 * TILE_SIZE, stand_y)
+        blocker.direction = 1
+        for _ in range(120):
+            blocker.update(1 / 60, tilemap)
+        self.assertEqual(blocker.direction, -1)
+        self.assertLessEqual(
+            blocker.x + blocker.width, 4 * TILE_SIZE + 1e-6
+        )
+        self.assertAlmostEqual(blocker.y, stand_y)
+
+        # Cactus and vine cells are non-solid: enemies patrol straight over
+        # them without falling or getting stuck.
+        walker = Goomba(5 * TILE_SIZE + 3, stand_y)
+        walker.direction = 1
+        saw_cactus_cell = saw_vine_cell = False
+        for _ in range(140):
+            walker.update(1 / 60, tilemap)
+            saw_cactus_cell = saw_cactus_cell or (
+                6 * TILE_SIZE < walker.x < 7 * TILE_SIZE
+            )
+            saw_vine_cell = saw_vine_cell or (
+                8 * TILE_SIZE < walker.x < 9 * TILE_SIZE
+            )
+            self.assertAlmostEqual(walker.y, stand_y)
+        self.assertTrue(saw_cactus_cell)
+        self.assertTrue(saw_vine_cell)
+        self.assertTrue(walker.on_ground)
+        self.assertTrue(walker.alive)
+
+        # A Hopper can stand and patrol on top of a solid palm column.
+        hopper = Hopper(4 * TILE_SIZE + 3, float(4 * TILE_SIZE - Hopper.HEIGHT))
+        hopper.on_ground = True
+        hopper.direction = 1
+        seen_directions: set[int] = set()
+        for _ in range(40):
+            hopper.update(1 / 60, tilemap)
+            seen_directions.add(hopper.direction)
+            self.assertTrue(hopper.alive)
+            self.assertTrue(hopper.on_ground)
+            self.assertAlmostEqual(
+                hopper.y + hopper.height, float(4 * TILE_SIZE), delta=0.5
+            )
+        self.assertEqual(seen_directions, {-1, 1})
+        self.assertLessEqual(
+            hopper.x + hopper.width, 5 * TILE_SIZE + 1e-6
+        )
+
     def test_hopper_jumps_periodically_and_moves(self) -> None:
         stand_y = float(self.floor_top - Hopper.HEIGHT)
         hopper = Hopper(300.0, stand_y)

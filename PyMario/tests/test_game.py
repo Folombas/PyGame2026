@@ -687,6 +687,58 @@ class GameTests(unittest.TestCase):
         self.assertIs(game.state, GameState.PLAYING)
         self.assertEqual(game.level_index, desert_index)
 
+    def test_stacked_cactus_contacts_only_damage_once_per_frame(self) -> None:
+        game = self.start()
+        desert_index = next(
+            index for index, level in enumerate(LEVELS) if level.theme == "desert"
+        )
+        game._load_level(desert_index)
+        game._change_state(GameState.PLAYING)
+        assert game.tilemap is not None and game.player is not None
+        game.enemies = []
+        game.coins_entities = []
+        hazard = game.tilemap.hazard_rects[0]
+        game.tilemap.hazard_rects = (hazard, hazard, hazard)
+        player = game.player
+        self.assertTrue(player.grow(game.tilemap))
+        player.invulnerable_timer = 0.0
+        player.x = float(hazard.centerx - player.width / 2.0)
+        player.y = float(hazard.bottom - player.height)
+        player.vx = 0.0
+        player.vy = 0.0
+        with mock.patch.object(
+            player, "take_damage", wraps=player.take_damage
+        ) as take_damage, mock.patch.object(
+            game.sound, "play", wraps=game.sound.play
+        ) as play:
+            game._handle_hazard_collisions()
+        self.assertEqual(take_damage.call_count, 1)
+        self.assertFalse(player.is_big)
+        self.assertGreater(player.invulnerable_timer, 0.0)
+        shrink_calls = [
+            call for call in play.call_args_list if call.args == ("shrink",)
+        ]
+        self.assertEqual(len(shrink_calls), 1)
+
+        # A lethal contact respawns exactly once even with overlapping cells.
+        game.enemies = []
+        player = game.player
+        assert player is not None
+        player.invulnerable_timer = 0.0
+        player.x = float(hazard.centerx - player.width / 2.0)
+        player.y = float(hazard.bottom - player.height)
+        player.vx = 0.0
+        player.vy = 0.0
+        lives_before = game.lives
+        with mock.patch.object(
+            player, "take_damage", wraps=player.take_damage
+        ) as take_damage:
+            game._handle_hazard_collisions()
+        self.assertEqual(take_damage.call_count, 1)
+        self.assertEqual(game.lives, lives_before - 1)
+        self.assertIs(game.state, GameState.PLAYING)
+        self.assertGreater(game.player.invulnerable_timer, 0.0)
+
     def test_menu_world_select_starts_desert_and_advances_to_jungle(self) -> None:
         game = self.game
         game.draw()
