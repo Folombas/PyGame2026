@@ -154,7 +154,7 @@ class Game:
         """Build a fresh tile map, entities and camera for level *index*."""
         self.level_index = index
         self.level = LEVELS[index]
-        tilemap = TileMap(self.level.rows)
+        tilemap = TileMap(self.level.rows, theme=self.level.theme)
         self.tilemap = tilemap
 
         tile_size = tilemap.tile_size
@@ -467,6 +467,26 @@ class Game:
             player.bounce(jump_held)
         return False
 
+    def _handle_hazard_collisions(self) -> bool:
+        """Apply static hazard damage (cacti) with shared invulnerability.
+
+        Returns ``True`` when the hit killed the player and the run was reset
+        or ended, so the caller can stop processing the current frame.
+        """
+        if self.tilemap is None or self.player is None:
+            return False
+        player = self.player
+        for hazard in self.tilemap.hazard_rects:
+            if not aabb_overlap(player.rect, hazard):
+                continue
+            outcome = player.take_damage()
+            if outcome == "shrink":
+                self.sound.play("shrink")
+            elif outcome == "dead":
+                self._lose_life()
+                return True
+        return False
+
     def _update_playing(self, dt: float) -> None:
         """Advance one frame of active gameplay."""
         if (
@@ -500,6 +520,8 @@ class Game:
 
         tilemap.update(dt)
         self._handle_head_bumps()
+        if self._handle_hazard_collisions():
+            return
         self._update_items(dt)
         self._update_coins(dt)
         self._update_enemies(dt)

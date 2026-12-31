@@ -161,7 +161,7 @@ class TileMapTests(unittest.TestCase):
         names = [level.name for level in LEVELS]
         self.assertEqual(len(names), len(set(names)))
         themes = [level.theme for level in LEVELS]
-        self.assertEqual(themes, ["day", "sunset", "night"])
+        self.assertEqual(themes, ["day", "sunset", "night", "desert"])
         for level in LEVELS:
             with self.subTest(level=level.name):
                 self.assertGreater(level.time_limit, 0)

@@ -645,6 +645,48 @@ class GameTests(unittest.TestCase):
         game.update(1 / 60)
         game.draw()
 
+    def test_cactus_hazard_damages_player_with_invulnerability(self) -> None:
+        game = self.start()
+        desert_index = next(
+            index for index, level in enumerate(LEVELS) if level.theme == "desert"
+        )
+        game._load_level(desert_index)
+        game._change_state(GameState.PLAYING)
+        assert game.tilemap is not None and game.player is not None
+        self.assertEqual(game.tilemap.theme, "desert")
+        self.assertTrue(game.tilemap.hazard_rects)
+        game.enemies = []
+        game.coins_entities = []
+        hazard = game.tilemap.hazard_rects[0]
+        player = game.player
+        self.assertTrue(player.grow(game.tilemap))
+        player.invulnerable_timer = 0.0
+        player.x = float(hazard.centerx - player.width / 2.0)
+        player.y = float(hazard.bottom - player.height)
+        player.vx = 0.0
+        player.vy = 0.0
+        game.update(1 / 60)
+        # Big player shrinks on cactus contact and gains temporary invulnerability.
+        self.assertFalse(player.is_big)
+        self.assertTrue(player.alive)
+        self.assertGreater(player.invulnerable_timer, 0.0)
+        lives_before = game.lives
+        # While invulnerable the cactus cannot hurt again.
+        for _ in range(10):
+            game.update(1 / 60)
+        self.assertEqual(game.lives, lives_before)
+        self.assertTrue(player.alive)
+        # Once invulnerable expires a small player dies and respawns.
+        player.invulnerable_timer = 0.0
+        player.x = float(hazard.centerx - player.width / 2.0)
+        player.y = float(hazard.bottom - player.height)
+        player.vx = 0.0
+        player.vy = 0.0
+        game.update(1 / 60)
+        self.assertEqual(game.lives, lives_before - 1)
+        self.assertIs(game.state, GameState.PLAYING)
+        self.assertEqual(game.level_index, desert_index)
+
     def test_level_progression_and_victory(self) -> None:
         game = self.start()
         game.score = 500

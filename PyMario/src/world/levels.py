@@ -5,6 +5,8 @@ Legend:
     ``M`` mushroom block    ``U`` used block         ``[ ] { }`` pipe pieces
     ``S`` player spawn      ``g`` Goomba              ``h`` Hopper
     ``o`` coin              ``F`` finish flagpole     space = empty cell
+    ``~`` sand ground       ``C`` cactus hazard       ``P`` solid palm trunk
+    ``L`` climbable vine
 """
 
 from __future__ import annotations
@@ -79,6 +81,26 @@ LEVEL_3_ROWS: tuple[str, ...] = (
     "######################   ###############   #######################   ###############   #####   #######################",
 )
 
+# Desert: sand floor with three jumpable pits, cacti as contact hazards,
+# solid palm trunks, sandstone-styled pipes and block platforms.
+LEVEL_4_ROWS: tuple[str, ...] = (
+    "                                                                                            ",
+    "                                                                                            ",
+    "                                                                                            ",
+    "                                                                                            ",
+    "                                                                                            ",
+    "                                                                                            ",
+    "                                                                                            ",
+    "                                                                                         F  ",
+    "           ooooo            ooo                       ooo                   oooo         F  ",
+    "           ?BMB?        ooo ?BM                 ooo   ?BM             ooo   B?BM         F  ",
+    "                                       oo                        ooo                     F  ",
+    "                               P       []                  [] P                      P   F  ",
+    "   S    C    g   C    h        P gC    {}  h C      g      {} P   hC       g     C   P h F  ",
+    "~~~~~~~~~~~~~~~~~~~~~~~~   ~~~~~~~~~~~~~~~~~~~~~   ~~~~~~~~~~~~~~~~~~~   ~~~~~~~~~~~~~~~~~~~",
+    "~~~~~~~~~~~~~~~~~~~~~~~~   ~~~~~~~~~~~~~~~~~~~~~   ~~~~~~~~~~~~~~~~~~~   ~~~~~~~~~~~~~~~~~~~",
+)
+
 
 LEVELS: tuple[LevelDefinition, ...] = (
     LevelDefinition(
@@ -98,6 +120,12 @@ LEVELS: tuple[LevelDefinition, ...] = (
         theme="night",
         time_limit=200,
         rows=LEVEL_3_ROWS,
+    ),
+    LevelDefinition(
+        name="Scorching Dunes",
+        theme="desert",
+        time_limit=210,
+        rows=LEVEL_4_ROWS,
     ),
 )
 
