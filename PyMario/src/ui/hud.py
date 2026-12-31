@@ -8,6 +8,7 @@ import pygame
 
 from config import WINDOW_WIDTH
 from src.ui.fonts import draw_text, get_font
+from src.world.background import THEME_LABELS
 
 _HUD_HEIGHT = 54
 _LABEL_COLOR = (255, 214, 76)
@@ -76,6 +77,7 @@ class HUD:
         total_levels: int,
         level_name: str,
         power_state: str,
+        theme_name: str = "",
     ) -> None:
         """Render the HUD overlay at the top of the screen."""
         surface.blit(self._bar, (0, 0))
@@ -85,9 +87,13 @@ class HUD:
         self._stat(surface, "SCORE", f"{score:06d}", 20)
         self._stat(surface, "COINS", f"x{coins:02d}", 162)
         self._stat(surface, "LIVES", f"x{lives}", 292)
+        world_label = f"WORLD {level_index + 1}/{total_levels}"
+        if theme_name:
+            theme_label = THEME_LABELS.get(theme_name, theme_name)
+            world_label = f"{world_label} - {theme_label.upper()}"
         self._stat(
             surface,
-            f"WORLD {level_index + 1}/{total_levels}",
+            world_label,
             level_name.upper(),
             420,
         )

@@ -9,6 +9,7 @@ import pygame
 
 from config import COLORS, WINDOW_WIDTH
 from src.ui.fonts import draw_text, get_font
+from src.world.levels import get_level_count
 
 
 class GameState(Enum):
@@ -139,18 +140,30 @@ def draw_main_menu(
     *,
     high_score: int = 0,
     sound_muted: bool = False,
+    selected_level: int = 0,
+    total_levels: int | None = None,
+    level_name: str = "",
+    theme_label: str = "",
 ) -> None:
     """Render the title screen with prompt, best score and control hints."""
     width, height = surface.get_size()
     center_x = width // 2
+    if total_levels is None:
+        total_levels = get_level_count()
+    if level_name:
+        stage_text = f"START: WORLD {selected_level + 1}/{total_levels} - {level_name.upper()}"
+        if theme_label:
+            stage_text = f"{stage_text} ({theme_label.upper()})"
+    else:
+        stage_text = f"SELECT WORLD  {selected_level + 1}/{total_levels}"
 
-    _title(surface, "PYMARIO", (center_x, 116), 88, COLORS["yellow"])
+    _title(surface, "PYMARIO", (center_x, 102), 84, COLORS["yellow"])
     draw_text(
         surface,
         "A 2D PLATFORMER ADVENTURE",
         get_font(22, bold=True),
         COLORS["white"],
-        (center_x, 178),
+        (center_x, 162),
         anchor="center",
         shadow=(20, 28, 74),
         shadow_offset=(2, 3),
@@ -161,7 +174,18 @@ def draw_main_menu(
         f"BEST SCORE  {max(0, high_score):06d}",
         get_font(18, bold=True),
         COLORS["hud_accent"],
-        (center_x, 218),
+        (center_x, 194),
+        anchor="center",
+        shadow=(20, 28, 74),
+        shadow_offset=(2, 2),
+    )
+
+    draw_text(
+        surface,
+        stage_text,
+        get_font(20, bold=True),
+        (255, 244, 196),
+        (center_x, 224),
         anchor="center",
         shadow=(20, 28, 74),
         shadow_offset=(2, 2),
@@ -171,7 +195,7 @@ def draw_main_menu(
     draw_text(
         surface,
         "PRESS ENTER TO START",
-        get_font(34, bold=True),
+        get_font(33, bold=True),
         prompt_color,
         (center_x, 258),
         anchor="center",
@@ -179,14 +203,14 @@ def draw_main_menu(
         shadow_offset=(3, 3),
     )
 
-    panel_rect = pygame.Rect(center_x - 310, 300, 620, 160)
+    panel_rect = pygame.Rect(center_x - 330, 282, 660, 200)
     _panel(surface, panel_rect, COLORS["yellow"])
     draw_text(
         surface,
         "CONTROLS",
         get_font(16, bold=True),
         COLORS["hud_accent"],
-        (center_x, 323),
+        (center_x, 301),
         anchor="center",
         shadow=(8, 10, 28),
         shadow_offset=(1, 1),
@@ -194,6 +218,7 @@ def draw_main_menu(
     lines = (
         "A / D  or  LEFT / RIGHT   -   MOVE",
         "SPACE / W / UP   -   JUMP",
+        "UP / DOWN   -   CLIMB VINES     SPACE   -   JUMP OFF VINE",
         "P / ESC   -   PAUSE        R   -   RESTART LEVEL",
         f"M   -   SOUND {'OFF' if sound_muted else 'ON'}",
     )
@@ -202,9 +227,9 @@ def draw_main_menu(
         draw_text(
             surface,
             line,
-            get_font(18 if is_sound_line else 19, bold=True),
+            get_font(18, bold=True),
             (190, 205, 230) if is_sound_line else COLORS["white"],
-            (center_x, 355 + index * 26),
+            (center_x, 326 + index * 26),
             anchor="center",
             shadow=(8, 10, 28),
             shadow_offset=(1, 2),
@@ -212,20 +237,30 @@ def draw_main_menu(
 
     draw_text(
         surface,
-        "3 WORLDS  -  COLLECT COINS  -  STOMP ENEMIES",
-        get_font(18, bold=True),
+        f"{total_levels} WORLDS  -  COLLECT COINS  -  STOMP ENEMIES",
+        get_font(17, bold=True),
         (234, 242, 255),
-        (center_x, 492),
+        (center_x, 502),
         anchor="center",
         shadow=(20, 28, 74),
         shadow_offset=(2, 2),
     )
     draw_text(
         surface,
+        "LEFT / RIGHT  -  SELECT WORLD",
+        get_font(15, bold=True),
+        (214, 226, 250),
+        (24, height - 12),
+        anchor="bottomleft",
+        shadow=(20, 28, 74),
+        shadow_offset=(1, 1),
+    )
+    draw_text(
+        surface,
         "ESC  -  QUIT",
         get_font(15, bold=True),
         (214, 226, 250),
-        (width - 24, height - 18),
+        (width - 24, height - 12),
         anchor="bottomright",
         shadow=(20, 28, 74),
         shadow_offset=(1, 1),
@@ -295,29 +330,46 @@ def draw_level_complete(
     score: int,
     coins: int,
     time_bonus: int,
+    level_name: str = "",
+    theme_label: str = "",
+    next_level_name: str = "",
 ) -> None:
     """Render the between-level summary overlay."""
     center_x = WINDOW_WIDTH // 2
     _dim(surface)
-    panel_rect = pygame.Rect(center_x - 330, 98, 660, 344)
+    panel_rect = pygame.Rect(center_x - 330, 88, 660, 364)
     _panel(surface, panel_rect, COLORS["yellow"])
-    _title(surface, "LEVEL COMPLETE!", (center_x, 156), 52, COLORS["yellow"])
+    _title(surface, "LEVEL COMPLETE!", (center_x, 142), 52, COLORS["yellow"])
     draw_text(
         surface,
         f"WORLD {level_index + 1} OF {total_levels} CLEARED",
         get_font(22, bold=True),
         COLORS["white"],
-        (center_x, 204),
+        (center_x, 188),
         anchor="center",
         shadow=(8, 10, 28),
         shadow_offset=(2, 2),
     )
+    if level_name:
+        detail = level_name.upper()
+        if theme_label:
+            detail = f"{detail}  -  {theme_label.upper()}"
+        draw_text(
+            surface,
+            detail,
+            get_font(18, bold=True),
+            (255, 236, 170),
+            (center_x, 220),
+            anchor="center",
+            shadow=(8, 10, 28),
+            shadow_offset=(1, 2),
+        )
     draw_text(
         surface,
         f"TIME BONUS   +{time_bonus}",
         get_font(28, bold=True),
         COLORS["hud_accent"],
-        (center_x, 262),
+        (center_x, 266),
         anchor="center",
         shadow=(8, 10, 28),
         shadow_offset=(2, 2),
@@ -327,21 +379,26 @@ def draw_level_complete(
         f"SCORE  {score:06d}      COINS  x{coins:02d}",
         get_font(24, bold=True),
         COLORS["white"],
-        (center_x, 306),
+        (center_x, 310),
         anchor="center",
         shadow=(8, 10, 28),
         shadow_offset=(2, 2),
     )
+    if next_level_name:
+        prompt = f"PRESS ENTER FOR {next_level_name.upper()}"
+    else:
+        prompt = "PRESS ENTER FOR THE NEXT WORLD"
     draw_text(
         surface,
-        "PRESS ENTER FOR THE NEXT WORLD",
-        get_font(25, bold=True),
+        prompt,
+        get_font(24, bold=True),
         _pulse_color(time),
-        (center_x, 390),
+        (center_x, 388),
         anchor="center",
         shadow=(8, 10, 28),
         shadow_offset=(2, 2),
     )
+
 
 
 def draw_victory(

@@ -54,7 +54,7 @@ from src.ui.menus import (
     draw_pause,
     draw_victory,
 )
-from src.world.background import draw_background, menu_camera_x
+from src.world.background import THEME_LABELS, draw_background, menu_camera_x
 from src.world.levels import LEVELS, LevelDefinition
 from src.save import default_save_path, load_high_score, save_high_score
 from src.world.tilemap import BlockHit, TileMap
@@ -107,6 +107,7 @@ class Game:
         self.state = GameState.MENU
         self.menu_time = 0.0
         self.state_timer = 0.0
+        self.menu_level_index = 0
 
         self.score = 0
         self.coins = 0
@@ -201,13 +202,16 @@ class Game:
             if save_high_score(self.save_path, self.high_score):
                 self._high_score_dirty = False
 
-    def start_new_game(self) -> None:
-        """Reset all run statistics and start from the first level."""
+    def start_new_game(self, start_index: int = 0) -> None:
+        """Reset all run statistics and start from *start_index* (level 0 by default)."""
         self._sync_high_score(persist=True)
         self.score = 0
         self.coins = 0
         self.lives = START_LIVES
-        self._load_level(0, invulnerable=0.0)
+        if not LEVELS:
+            raise RuntimeError("No levels are defined")
+        start_index = max(0, min(start_index, len(LEVELS) - 1))
+        self._load_level(start_index, invulnerable=0.0)
         self._change_state(GameState.PLAYING)
 
     def restart_level(self) -> None:
@@ -283,7 +287,11 @@ class Game:
 
         if self.state is GameState.MENU:
             if key in _CONFIRM_KEYS:
-                self.start_new_game()
+                self.start_new_game(self.menu_level_index)
+            elif key in _LEFT_KEYS:
+                self.menu_level_index = (self.menu_level_index - 1) % len(LEVELS)
+            elif key in _RIGHT_KEYS:
+                self.menu_level_index = (self.menu_level_index + 1) % len(LEVELS)
             elif key == pygame.K_ESCAPE:
                 self.running = False
         elif self.state is GameState.PLAYING:
@@ -643,15 +651,17 @@ class Game:
             total_levels=len(LEVELS),
             level_name=self.level.name,
             power_state=self.player.power_state,
+            theme_name=self.level.theme,
         )
 
     def draw(self) -> None:
         """Render the current state into the game window."""
         if self.state is GameState.MENU:
+            selected = LEVELS[self.menu_level_index]
             draw_background(
                 self.screen,
                 menu_camera_x(self.menu_time),
-                "day",
+                selected.theme,
                 self.menu_time,
             )
             draw_main_menu(
@@ -659,6 +669,10 @@ class Game:
                 self.menu_time,
                 high_score=self.high_score,
                 sound_muted=self.sound.muted,
+                selected_level=self.menu_level_index,
+                total_levels=len(LEVELS),
+                level_name=selected.name,
+                theme_label=THEME_LABELS.get(selected.theme, selected.theme),
             )
             return
 
@@ -670,6 +684,11 @@ class Game:
                 sound_muted=self.sound.muted,
             )
         elif self.state is GameState.LEVEL_COMPLETE:
+            next_level = (
+                LEVELS[self.level_index + 1]
+                if self.level_index + 1 < len(LEVELS)
+                else None
+            )
             draw_level_complete(
                 self.screen,
                 self.state_timer,
@@ -678,6 +697,9 @@ class Game:
                 score=self.score,
                 coins=self.coins,
                 time_bonus=self.level_bonus,
+                level_name=self.level.name,
+                theme_label=THEME_LABELS.get(self.level.theme, self.level.theme),
+                next_level_name=next_level.name if next_level else "",
             )
         elif self.state is GameState.GAME_OVER:
             draw_game_over(
