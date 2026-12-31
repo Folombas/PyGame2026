@@ -1,0 +1,94 @@
+namespace pymario_blood
+
+/// Minimal JSON snapshot of PyMario's handoff state. This is an optional
+/// dev-only contract for AI-to-AI checks; the game never imports Blood.
+@derive(std.Json)
+pub struct Handoff {
+    level_count: u64,
+    themes: Vec<str>,
+    markers: Vec<str>,
+    tests: u64,
+    head: str,
+    dirty: bool,
+    perf_note: str,
+    blood_required: bool,
+}
+
+pub fn validate(h: Handoff) -> bool fails { std.Malformed } {
+    if h.level_count != 5 {
+        fail std.Malformed { at: 0 }
+    }
+    if h.themes.len() != 5 {
+        fail std.Malformed { at: 1 }
+    }
+    if h.markers.len() < 12 {
+        fail std.Malformed { at: 2 }
+    }
+    if h.tests == 0 {
+        fail std.Malformed { at: 3 }
+    }
+    if h.head.len() == 0 {
+        fail std.Malformed { at: 4 }
+    }
+    if h.blood_required {
+        fail std.Malformed { at: 5 }
+    }
+    true
+}
+
+pub fn summary(h: Handoff) -> str {
+    let out = "PyMario contract OK\n"
+    out.push("levels=${h.level_count}")
+    out.push(" themes=${h.themes.len()}")
+    out.push(" markers=${h.markers.len()}")
+    out.push(" tests=${h.tests}")
+    out.push(" head=${h.head}")
+    out
+}
+
+pub fn main() fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() == 0 {
+            fail std.Malformed { at: 0 }
+        }
+        let raw = std.sys.Fs.read_text(args[0])?
+        let handoff = std.json.decode<Handoff>(raw)?
+        let ok = validate(handoff)?
+        let text = summary(handoff)
+        std.sys.Stdio.write_out(std.bytes.of_str(text))?
+    }
+}
+
+test "valid five-world handoff snapshot" {
+    let h = Handoff {
+        level_count: 5,
+        themes: ["day", "sunset", "night", "desert", "jungle"],
+        markers: ["#", "S", "F", "~", "B", "?", "M", "U", "P", "[", "]", "{", "}", "C", "L"],
+        tests: 135,
+        head: "700d2ab",
+        dirty: false,
+        perf_note: "headless desktop",
+        blood_required: false,
+    }
+    assert validate(h)?
+    assert summary(h).contains("levels=5")
+    assert summary(h).contains("themes=5")
+}
+
+test "summary reports world count and tests" {
+    let h = Handoff {
+        level_count: 5,
+        themes: ["day", "sunset", "night", "desert", "jungle"],
+        markers: ["#", "S", "F", "~", "B", "?", "M", "U", "P", "[", "]", "{", "}", "C", "L"],
+        tests: 140,
+        head: "abc1234",
+        dirty: true,
+        perf_note: "headless desktop",
+        blood_required: false,
+    }
+    assert validate(h)?
+    let text = summary(h)
+    assert text.contains("tests=140")
+    assert text.contains("markers=15")
+}
