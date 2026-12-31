@@ -14,22 +14,17 @@ from config import (
     BRICK_SCORE,
     CAMERA_DEADZONE,
     CAMERA_LOOK_AHEAD,
-    COINS_FOR_EXTRA_LIFE,
     COIN_SCORE,
     FIXED_DT,
     FPS,
     GAME_TITLE,
-    LEVEL_CLEAR_BONUS,
     MAX_DT,
     MAX_FRAME_TIME,
-    MAX_LIVES,
     MAX_STEPS_PER_FRAME,
     MUSHROOM_SCORE,
     PLAYER_SMALL_SIZE,
     RESPAWN_INVULNERABILITY,
-    START_LIVES,
     STOMP_SCORE,
-    TIME_BONUS_PER_SECOND,
     WINDOW_HEIGHT,
     WINDOW_WIDTH,
 )
@@ -56,7 +51,8 @@ from src.ui.menus import (
 )
 from src.world.background import THEME_LABELS, draw_background, menu_camera_x
 from src.world.levels import LEVELS, LevelDefinition
-from src.save import default_save_path, load_high_score, save_high_score
+from src.save import default_save_path, load_high_score, save_high_score  # re-exported for patch points
+from src.session import GameSession, LevelSession
 from src.world.tilemap import BlockHit, TileMap
 
 _LEFT_KEYS = (pygame.K_LEFT, pygame.K_a)
@@ -107,20 +103,8 @@ class Game:
         self.state = GameState.MENU
         self.menu_time = 0.0
         self.state_timer = 0.0
-        self.menu_level_index = 0
-
-        self.score = 0
-        self.coins = 0
-        self.lives = START_LIVES
-        self.save_path = (
-            Path(save_path).expanduser() if save_path is not None else None
-        )
-        self.high_score = load_high_score(self.save_path)
-        self._high_score_dirty = False
-        self.level_index = 0
-        self.level: LevelDefinition = LEVELS[0]
-        self.level_bonus = 0
-        self.time_left = float(self.level.time_limit)
+        self.session = GameSession(save_path)
+        self.level_session = LevelSession()
 
         self.tilemap: TileMap | None = None
         self.player: Player | None = None
@@ -134,6 +118,91 @@ class Game:
         self._jump_queued = False
         self._jump_was_held = False
         self._space_jump_queued = False
+
+    # ------------------------------------------------------------------
+    # Public run/level properties (delegating to session objects)
+    # ------------------------------------------------------------------
+    @property
+    def score(self) -> int:
+        return self.session.score
+
+    @score.setter
+    def score(self, value: int) -> None:
+        self.session.score = value
+
+    @property
+    def coins(self) -> int:
+        return self.session.coins
+
+    @coins.setter
+    def coins(self, value: int) -> None:
+        self.session.coins = value
+
+    @property
+    def lives(self) -> int:
+        return self.session.lives
+
+    @lives.setter
+    def lives(self, value: int) -> None:
+        self.session.lives = value
+
+    @property
+    def high_score(self) -> int:
+        return self.session.high_score
+
+    @high_score.setter
+    def high_score(self, value: int) -> None:
+        self.session.high_score = value
+
+    @property
+    def save_path(self) -> Path | None:
+        return self.session.save_path
+
+    @save_path.setter
+    def save_path(self, value: str | Path | None) -> None:
+        self.session.save_path = (
+            Path(value).expanduser() if value is not None else None
+        )
+
+    @property
+    def menu_level_index(self) -> int:
+        return self.session.menu_level_index
+
+    @menu_level_index.setter
+    def menu_level_index(self, value: int) -> None:
+        self.session.menu_level_index = value
+
+    @property
+    def level_index(self) -> int:
+        return self.level_session.index
+
+    @level_index.setter
+    def level_index(self, value: int) -> None:
+        self.level_session.index = value
+
+    @property
+    def level(self) -> LevelDefinition:
+        return self.level_session.level
+
+    @level.setter
+    def level(self, value: LevelDefinition) -> None:
+        self.level_session.level = value
+
+    @property
+    def level_bonus(self) -> int:
+        return self.level_session.bonus
+
+    @level_bonus.setter
+    def level_bonus(self, value: int) -> None:
+        self.level_session.bonus = value
+
+    @property
+    def time_left(self) -> float:
+        return self.level_session.time_left
+
+    @time_left.setter
+    def time_left(self, value: float) -> None:
+        self.level_session.time_left = value
 
     # ------------------------------------------------------------------
     # State transitions and level lifecycle
@@ -157,8 +226,8 @@ class Game:
 
     def _load_level(self, index: int, invulnerable: float = 0.0) -> None:
         """Build a fresh tile map, entities and camera for level *index*."""
-        self.level_index = index
-        self.level = LEVELS[index]
+        level = self.level_session.load(index)
+        self.level = level
         tilemap = TileMap(self.level.rows, theme=self.level.theme)
         self.tilemap = tilemap
 
@@ -190,27 +259,17 @@ class Game:
             self.player.rect, look_ahead=self.player.facing * CAMERA_LOOK_AHEAD
         )
         self.camera = camera
-        self.time_left = float(self.level.time_limit)
-        self.level_bonus = 0
 
     def _sync_high_score(self, persist: bool = False) -> None:
         """Track the best score and optionally flush it to disk."""
-        if self.score > self.high_score:
-            self.high_score = self.score
-            self._high_score_dirty = True
-        if persist and self._high_score_dirty and self.save_path is not None:
-            if save_high_score(self.save_path, self.high_score):
-                self._high_score_dirty = False
+        self.session.sync_high_score(persist)
 
     def start_new_game(self, start_index: int = 0) -> None:
         """Reset all run statistics and start from *start_index* (level 0 by default)."""
         self._sync_high_score(persist=True)
-        self.score = 0
-        self.coins = 0
-        self.lives = START_LIVES
+        self.session.reset_run()
         if not LEVELS:
             raise RuntimeError("No levels are defined")
-        start_index = max(0, min(start_index, len(LEVELS) - 1))
         self._load_level(start_index, invulnerable=0.0)
         self._change_state(GameState.PLAYING)
 
@@ -227,8 +286,8 @@ class Game:
 
     def _next_level(self) -> None:
         """Load the next level or finish the game after the last one."""
-        next_index = self.level_index + 1
-        if next_index >= len(LEVELS):
+        next_index = self.level_session.next_index()
+        if next_index is None:
             self._change_state(GameState.VICTORY)
             return
         self._load_level(next_index, invulnerable=0.0)
@@ -238,7 +297,7 @@ class Game:
         """Handle death or timeout by respawning or ending the game."""
         if self.state is not GameState.PLAYING:
             return
-        self.lives = max(0, self.lives - 1)
+        self.session.lose_life()
         self.sound.play("death")
         if self.lives == 0:
             self._sync_high_score(persist=True)
@@ -251,12 +310,11 @@ class Game:
         """Award the clear/time bonus and move to the summary or victory."""
         if self.state is not GameState.PLAYING:
             return
-        safe_time = max(0.0, self.time_left)
-        self.level_bonus = int(safe_time) * TIME_BONUS_PER_SECOND
-        self.score += LEVEL_CLEAR_BONUS + self.level_bonus
+        completion_score = self.level_session.award_completion_bonus()
+        self.session.add_score(completion_score)
         self._sync_high_score(persist=True)
         self.sound.play("victory")
-        if self.level_index + 1 >= len(LEVELS):
+        if self.level_session.is_last:
             self._change_state(GameState.VICTORY)
         else:
             self._change_state(GameState.LEVEL_COMPLETE)
@@ -361,13 +419,7 @@ class Game:
     # ------------------------------------------------------------------
     def add_coin(self, score_value: int = COIN_SCORE) -> None:
         """Register a collected coin, add score and grant extra lives."""
-        self.coins += 1
-        self.score += score_value
-        if (
-            self.coins % COINS_FOR_EXTRA_LIFE == 0
-            and self.lives < MAX_LIVES
-        ):
-            self.lives += 1
+        if self.session.add_coin(score_value):
             self.sound.play("oneup")
 
     def _apply_block_hit(self, hit: BlockHit, tilemap: TileMap) -> None:
@@ -533,9 +585,7 @@ class Game:
         ):
             return
 
-        self.time_left -= dt
-        if self.time_left <= 0.0:
-            self.time_left = 0.0
+        if self.level_session.tick(dt):
             self._lose_life()
             return
 
