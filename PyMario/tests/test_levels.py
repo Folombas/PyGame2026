@@ -1,4 +1,4 @@
-"""Geometry regression tests for the three playable ASCII levels."""
+"""Geometry regression tests for the five playable ASCII levels."""
 
 from __future__ import annotations
 
