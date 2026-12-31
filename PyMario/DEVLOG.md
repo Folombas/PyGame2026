@@ -272,9 +272,9 @@
 - Итог: **140 тестов** на `unittest`, ~1.3 с headless; `py_compile` всех
   `.py`-файлов — без ошибок.
 - Headless-замер (960×540, dummy video/audio, 400 кадров, среднее на кадр):
-  `advance + draw` — Green Hills 0.78 мс, Sunset Pipes 0.76, Midnight Citadel
-  0.84, Scorching Dunes 0.82, Emerald Canopy 1.32; только `draw_background` —
-  0.57 / 0.50 / 0.58 / 0.54 / 1.10 мс; меню — 0.97 мс.
+  `advance + draw` — day 0.76 мс, sunset 0.77, night 0.85, desert 0.84, jungle 1.30;
+  только `draw_background` — day 0.37 / sunset 0.38 / night 0.44 / desert 0.48 / jungle 0.96 мс;
+  меню — ~0.97 мс.
 - Добавлен `AI_HANDOFF.md`; синхронизированы `README.md`, `AI_CONTEXT.md`,
   `AGENTS.md`, `CREDITS.md`, `docs/TOOLING.md`, `tools/blood/state.example.json`
   и этот `DEVLOG.md` (седьмой docs-коммит сессии).
