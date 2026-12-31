@@ -7,6 +7,7 @@ import unittest
 import pygame
 
 from config import (
+    CLIMB_REGRAB_LOCK,
     CLIMB_SPEED,
     COYOTE_TIME,
     JUMP_CUT_MULTIPLIER,
@@ -489,6 +490,202 @@ class PlayerTests(unittest.TestCase):
         player.vy = 0.0
         player.climb_lock_timer = 0.001
         player.update(1.0 / 60.0, PlayerInput(up=True), tilemap)
+        self.assertTrue(player.climbing)
+        self.assertEqual(player.climb_lock_timer, 0.0)
+
+    def test_vine_open_top_stops_and_climbs_back_down(self) -> None:
+        rows = (
+            "          ",
+            "    L     ",
+            "    L     ",
+            "    L     ",
+            "    L     ",
+            "    L     ",
+            "S   L     ",
+            "##########",
+        )
+        tilemap = TileMap(rows)
+        vine_x = 4 * TILE_SIZE + (TILE_SIZE - PLAYER_SMALL_SIZE[0]) / 2.0
+        player = Player(vine_x, 2 * TILE_SIZE)
+        player.on_ground = False
+        for _ in range(90):
+            player.update(1.0 / 60.0, PlayerInput(up=True), tilemap)
+        top_of_vine = float(TILE_SIZE)
+        self.assertTrue(player.climbing)
+        self.assertAlmostEqual(player.y, top_of_vine)
+        self.assertEqual(player.vy, 0.0)
+        for _ in range(30):
+            player.update(1.0 / 60.0, PlayerInput(up=True), tilemap)
+        # Holding UP at the open tip hangs at the top rather than leaving it.
+        self.assertTrue(player.climbing)
+        self.assertAlmostEqual(player.y, top_of_vine)
+        for _ in range(20):
+            player.update(1.0 / 60.0, PlayerInput(down=True), tilemap)
+        self.assertTrue(player.climbing)
+        self.assertGreater(player.y, top_of_vine)
+
+    def test_vine_bottom_hang_suspends_gravity_after_release(self) -> None:
+        rows = (
+            "          ",
+            "    L     ",
+            "    L     ",
+            "    L     ",
+            "    L     ",
+            "S         ",
+            "          ",
+            "##########",
+        )
+        tilemap = TileMap(rows)
+        vine_x = 4 * TILE_SIZE + (TILE_SIZE - PLAYER_SMALL_SIZE[0]) / 2.0
+        player = Player(vine_x, 2 * TILE_SIZE)
+        player.on_ground = False
+        for _ in range(90):
+            player.update(1.0 / 60.0, PlayerInput(down=True), tilemap)
+        bottom_of_vine = 5 * TILE_SIZE
+        self.assertTrue(player.climbing)
+        self.assertAlmostEqual(player.bottom, float(bottom_of_vine))
+        self.assertEqual(player.vy, 0.0)
+        # Releasing DOWN at the hanging tip stays attached instead of falling.
+        hang_y = player.y
+        for _ in range(30):
+            player.update(1.0 / 60.0, PlayerInput(), tilemap)
+        self.assertTrue(player.climbing)
+        self.assertAlmostEqual(player.y, hang_y, delta=0.5)
+        self.assertEqual(player.vy, 0.0)
+        for _ in range(20):
+            player.update(1.0 / 60.0, PlayerInput(up=True), tilemap)
+        self.assertTrue(player.climbing)
+        self.assertLess(player.y, hang_y - 20.0)
+
+    def test_vine_climb_down_lands_on_floor_and_resumes_walking(self) -> None:
+        rows = (
+            "          ",
+            "    L     ",
+            "    L     ",
+            "    L     ",
+            "    L     ",
+            "    L     ",
+            "S   L     ",
+            "##########",
+        )
+        tilemap = TileMap(rows)
+        vine_x = 4 * TILE_SIZE + (TILE_SIZE - PLAYER_SMALL_SIZE[0]) / 2.0
+        player = Player(vine_x, 2 * TILE_SIZE)
+        player.on_ground = False
+        for _ in range(90):
+            player.update(1.0 / 60.0, PlayerInput(down=True), tilemap)
+        floor_top = 7 * TILE_SIZE
+        self.assertFalse(player.climbing)
+        self.assertTrue(player.on_ground)
+        self.assertAlmostEqual(player.bottom, float(floor_top))
+        self.assertEqual(player.vy, 0.0)
+        # Holding DOWN on the ground at the vine foot does not re-grab it, and
+        # horizontal control works immediately after dismounting.
+        start_x = player.x
+        for _ in range(20):
+            player.update(
+                1.0 / 60.0,
+                PlayerInput(down=True, right=True),
+                tilemap,
+            )
+        self.assertFalse(player.climbing)
+        self.assertTrue(player.on_ground)
+        self.assertGreater(player.x, start_x + 10.0)
+        # Freshly standing at the foot of the vine, DOWN alone is a no-op.
+        grounded = Player(vine_x, float(floor_top - PLAYER_SMALL_SIZE[1]))
+        grounded.on_ground = True
+        grounded.update(1.0 / 60.0, PlayerInput(down=True), tilemap)
+        self.assertFalse(grounded.climbing)
+        self.assertTrue(grounded.on_ground)
+
+    def test_vine_ceiling_never_clips_while_climbing_up(self) -> None:
+        rows = (
+            "    #     ",
+            "    L     ",
+            "    L     ",
+            "    L     ",
+            "    L     ",
+            "    L     ",
+            "S   L     ",
+            "##########",
+        )
+        tilemap = TileMap(rows)
+        vine_x = 4 * TILE_SIZE + (TILE_SIZE - PLAYER_SMALL_SIZE[0]) / 2.0
+        player = Player(vine_x, 3 * TILE_SIZE)
+        player.on_ground = False
+        top_of_vine = float(TILE_SIZE)
+        for _ in range(90):
+            player.update(1.0 / 60.0, PlayerInput(up=True), tilemap)
+            self.assertGreaterEqual(player.y, top_of_vine - 1e-6)
+            self.assertFalse(
+                player.rect.colliderect(
+                    pygame.Rect(4 * TILE_SIZE, 0, TILE_SIZE, TILE_SIZE)
+                )
+            )
+        self.assertTrue(player.climbing)
+        self.assertAlmostEqual(player.y, top_of_vine)
+        self.assertEqual(player.vy, 0.0)
+
+    def test_vine_horizontal_input_no_drift_and_regrab_lock_duration(self) -> None:
+        rows = (
+            "S         ",
+            "    L     ",
+            "    L     ",
+            "    L     ",
+            "    L     ",
+            "    L     ",
+            "    L     ",
+            "##########",
+        )
+        tilemap = TileMap(rows)
+        vine_x = 4 * TILE_SIZE + (TILE_SIZE - PLAYER_SMALL_SIZE[0]) / 2.0
+        player = Player(vine_x, 3 * TILE_SIZE)
+        player.on_ground = False
+        player.update(1.0 / 60.0, PlayerInput(up=True), tilemap)
+        self.assertTrue(player.climbing)
+        start_x = player.x
+        start_y = player.y
+        for frame in range(12):
+            player.update(
+                1.0 / 60.0,
+                PlayerInput(
+                    left=(frame % 2 == 0),
+                    right=(frame % 2 == 1),
+                ),
+                tilemap,
+            )
+            self.assertTrue(player.climbing)
+            self.assertEqual(player.vx, 0.0)
+            self.assertAlmostEqual(player.x, start_x)
+            self.assertAlmostEqual(player.y, start_y, delta=0.5)
+        # Simultaneous left+right is neutral as well.
+        player.update(
+            1.0 / 60.0, PlayerInput(left=True, right=True), tilemap
+        )
+        self.assertAlmostEqual(player.x, start_x)
+        self.assertTrue(player.climbing)
+
+        player.update(
+            1.0 / 60.0,
+            PlayerInput(up=True, jump_pressed=True, jump_held=True),
+            tilemap,
+        )
+        self.assertFalse(player.climbing)
+        self.assertTrue(player.jumped_this_frame)
+        self.assertEqual(player.vy, PLAYER_JUMP_SPEED)
+        self.assertAlmostEqual(player.climb_lock_timer, CLIMB_REGRAB_LOCK)
+        lock_dt = CLIMB_REGRAB_LOCK / 4.0
+        for _ in range(3):
+            player.y = 3 * TILE_SIZE
+            player.vy = 0.0
+            player.on_ground = False
+            player.update(lock_dt, PlayerInput(up=True), tilemap)
+            self.assertFalse(player.climbing)
+            self.assertGreater(player.climb_lock_timer, 0.0)
+        player.y = 3 * TILE_SIZE
+        player.vy = 0.0
+        player.on_ground = False
+        player.update(lock_dt, PlayerInput(up=True), tilemap)
         self.assertTrue(player.climbing)
         self.assertEqual(player.climb_lock_timer, 0.0)
 

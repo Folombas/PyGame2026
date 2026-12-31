@@ -386,11 +386,14 @@ class Player(Entity):
         # at CLIMB_SPEED; a jump press leaps off the vine.
         on_vine = tilemap.climbable_at_rect(self.rect)
         can_grab = self.climb_lock_timer <= 0.0
-        if on_vine and can_grab and (player_input.up or player_input.down):
+        climb_up = player_input.up and not player_input.down
+        climb_down = player_input.down and not player_input.up
+        # Down only grabs while airborne: standing on the floor at the foot of
+        # a vine must not trap the hero in a climbing state.
+        wants_climb = climb_up or (climb_down and not self.on_ground)
+        if on_vine and can_grab and wants_climb:
             self.climbing = True
-        elif not on_vine or (
-            self.on_ground and not (player_input.up or player_input.down)
-        ):
+        elif not on_vine or (self.on_ground and not wants_climb):
             self.climbing = False
 
         jumped = False
@@ -449,7 +452,12 @@ class Player(Entity):
         self.on_ground = info.hit_bottom or settle_on_ground(self, tilemap)
         if info.hit_top:
             self.head_bumps = list(info.top_tiles)
-        if self.climbing and not tilemap.climbable_at_rect(self.rect):
+        if self.climbing and (
+            not tilemap.climbable_at_rect(self.rect)
+            or (self.on_ground and self.vy >= 0.0)
+        ):
+            # Leaving the vine or reaching solid ground while descending
+            # dismounts cleanly so normal walking/jumping resumes on the floor.
             self.climbing = False
         if self.on_ground:
             self.coyote_timer = COYOTE_TIME

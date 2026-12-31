@@ -857,11 +857,18 @@ class GameTests(unittest.TestCase):
         ) as play:
             self.press(pygame.K_SPACE)
             game.update(1 / 60)
-        self.assertFalse(player.climbing)
-        self.assertTrue(player.jumped_this_frame)
-        self.assertEqual(player.vy, PLAYER_JUMP_SPEED)
-        self.assertGreater(player.climb_lock_timer, 0.0)
-        play.assert_any_call("jump")
+            self.assertFalse(player.climbing)
+            self.assertTrue(player.jumped_this_frame)
+            self.assertEqual(player.vy, PLAYER_JUMP_SPEED)
+            self.assertGreater(player.climb_lock_timer, 0.0)
+            for _ in range(3):
+                game.update(1 / 60)
+                self.assertFalse(player.climbing)
+                self.assertFalse(player.jumped_this_frame)
+        jump_calls = [
+            call for call in play.call_args_list if call.args == ("jump",)
+        ]
+        self.assertEqual(len(jump_calls), 1)
         self.release(pygame.K_SPACE)
         self.release(pygame.K_UP)
 
