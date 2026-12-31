@@ -62,6 +62,8 @@ from src.world.tilemap import BlockHit, TileMap
 _LEFT_KEYS = (pygame.K_LEFT, pygame.K_a)
 _RIGHT_KEYS = (pygame.K_RIGHT, pygame.K_d)
 _JUMP_KEYS = (pygame.K_SPACE, pygame.K_UP, pygame.K_w)
+_UP_KEYS = (pygame.K_UP, pygame.K_w)
+_DOWN_KEYS = (pygame.K_DOWN, pygame.K_s)
 _PAUSE_KEYS = (pygame.K_p, pygame.K_ESCAPE)
 _CONFIRM_KEYS = (pygame.K_RETURN, pygame.K_KP_ENTER)
 _FALLBACK_FILL = (86, 148, 255)
@@ -130,6 +132,7 @@ class Game:
         self._held_keys: set[int] = set()
         self._jump_queued = False
         self._jump_was_held = False
+        self._space_jump_queued = False
 
     # ------------------------------------------------------------------
     # State transitions and level lifecycle
@@ -142,6 +145,7 @@ class Game:
         without having to release and press the key again.
         """
         self._jump_queued = False
+        self._space_jump_queued = False
         self._jump_was_held = self._is_held(_JUMP_KEYS)
 
     def _change_state(self, new_state: GameState) -> None:
@@ -274,6 +278,8 @@ class Game:
         self._held_keys.add(key)
         if key in _JUMP_KEYS:
             self._jump_queued = True
+            if key == pygame.K_SPACE:
+                self._space_jump_queued = True
 
         if self.state is GameState.MENU:
             if key in _CONFIRM_KEYS:
@@ -312,16 +318,34 @@ class Game:
     def _current_input(self) -> PlayerInput:
         """Build this frame's player intent from keyboard state."""
         jump_held = self._is_held(_JUMP_KEYS)
-        jump_pressed = self._jump_queued or (
-            jump_held and not self._jump_was_held
+        up_held = self._is_held(_UP_KEYS)
+        down_held = self._is_held(_DOWN_KEYS)
+        on_vine = (
+            self.player is not None
+            and self.tilemap is not None
+            and (
+                self.player.climbing
+                or self.tilemap.climbable_at_rect(self.player.rect)
+            )
         )
+        jump_queued = self._jump_queued
+        space_queued = self._space_jump_queued
         self._jump_queued = False
+        self._space_jump_queued = False
+        # While grabbing a vine, UP/W climbs instead of jumping; SPACE still
+        # jumps off. Elsewhere UP/W behaves as a normal jump key as before.
+        suppress_up_jump = on_vine and up_held and not space_queued
+        jump_pressed = (
+            jump_queued or (jump_held and not self._jump_was_held)
+        ) and not suppress_up_jump
         self._jump_was_held = jump_held
         return PlayerInput(
             left=self._is_held(_LEFT_KEYS),
             right=self._is_held(_RIGHT_KEYS),
             jump_pressed=jump_pressed,
             jump_held=jump_held,
+            up=up_held,
+            down=down_held,
         )
 
     # ------------------------------------------------------------------

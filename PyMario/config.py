@@ -41,6 +41,8 @@ COYOTE_TIME: float = 0.10
 JUMP_BUFFER_TIME: float = 0.12
 STOMP_BOUNCE_SPEED: float = -530.0
 STOMP_BOUNCE_HELD_SPEED: float = -750.0
+CLIMB_SPEED: float = 170.0
+CLIMB_REGRAB_LOCK: float = 0.25
 PLAYER_SMALL_SIZE: tuple[int, int] = (24, 32)
 PLAYER_BIG_SIZE: tuple[int, int] = (28, 44)
 

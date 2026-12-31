@@ -7,6 +7,7 @@ import unittest
 import pygame
 
 from config import (
+    CLIMB_SPEED,
     COYOTE_TIME,
     JUMP_CUT_MULTIPLIER,
     HOPPER_JUMP_INTERVAL,
@@ -320,6 +321,71 @@ class PlayerTests(unittest.TestCase):
         self.assertIn((3, 3, "?"), hits)
         self.assertEqual(player.y, 3 * TILE_SIZE + TILE_SIZE)
         self.assertEqual(player.vy, 0.0)
+
+
+    def test_vine_climb_suspends_gravity_and_jump_leaves_vine(self) -> None:
+        rows = (
+            "          ",
+            "    L     ",
+            "    L     ",
+            "    L     ",
+            "    L     ",
+            "    L     ",
+            "S   L     ",
+            "##########",
+        )
+        tilemap = TileMap(rows)
+        floor_bottom = 7 * TILE_SIZE
+        player = Player(4 * TILE_SIZE + 6.0, float(floor_bottom - PLAYER_SMALL_SIZE[1]))
+        player.on_ground = True
+        start_y = player.y
+
+        # Holding up grabs the vine, suspends gravity and climbs upward.
+        for _ in range(20):
+            player.update(1.0 / 60.0, PlayerInput(up=True), tilemap)
+        self.assertTrue(player.climbing)
+        self.assertFalse(player.on_ground)
+        self.assertLess(player.y, start_y)
+        self.assertEqual(player.vy, -CLIMB_SPEED)
+        climbed_y = player.y
+
+        # Releasing vertical input hangs in place without falling.
+        for _ in range(30):
+            player.update(1.0 / 60.0, PlayerInput(), tilemap)
+        self.assertTrue(player.climbing)
+        self.assertAlmostEqual(player.y, climbed_y, delta=0.5)
+        self.assertEqual(player.vy, 0.0)
+
+        # Down climbs back down the vine.
+        for _ in range(10):
+            player.update(1.0 / 60.0, PlayerInput(down=True), tilemap)
+        self.assertTrue(player.climbing)
+        self.assertGreater(player.y, climbed_y)
+
+        # Jumping off the vine launches the player and prevents instant re-grab.
+        player.update(
+            1.0 / 60.0,
+            PlayerInput(up=True, jump_pressed=True, jump_held=True),
+            tilemap,
+        )
+        self.assertFalse(player.climbing)
+        self.assertTrue(player.jumped_this_frame)
+        self.assertEqual(player.vy, PLAYER_JUMP_SPEED)
+        jump_y = player.y
+        for _ in range(8):
+            player.update(
+                1.0 / 60.0, PlayerInput(up=True, jump_held=True), tilemap
+            )
+        self.assertFalse(player.climbing)
+        self.assertLess(player.y, jump_y)
+
+        # Away from any vine, gravity still pulls the player down normally.
+        open_map = flat_tilemap(width=20, height=7)
+        player = Player(72.0, 20.0)
+        for _ in range(10):
+            player.update(1.0 / 60.0, PlayerInput(up=True), open_map)
+        self.assertFalse(player.climbing)
+        self.assertGreater(player.vy, 0.0)
 
 
 class EnemyTests(unittest.TestCase):

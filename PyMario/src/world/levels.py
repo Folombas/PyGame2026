@@ -101,6 +101,26 @@ LEVEL_4_ROWS: tuple[str, ...] = (
     "~~~~~~~~~~~~~~~~~~~~~~~~   ~~~~~~~~~~~~~~~~~~~~~   ~~~~~~~~~~~~~~~~~~~   ~~~~~~~~~~~~~~~~~~~",
 )
 
+# Jungle: mossy floor with four pits, climbable vines reaching brick platforms,
+# solid palm trunks and vines as an optional vertical route for bonus coins.
+LEVEL_5_ROWS: tuple[str, ...] = (
+    "                                                                                                    ",
+    "                                                                                                    ",
+    "                                                                                                    ",
+    "                                                                                                    ",
+    "                                                                                                    ",
+    "                                                                                                    ",
+    "                                                                                                    ",
+    "                                                                                                F   ",
+    "        ooooo     Lo          ooo                     ooo       Lo          ooo                 F   ",
+    "        ?BMB?     Lo      ooo ?BM                 ooo ?BM       Lo      ooo ?BM             ooo F   ",
+    "              BBBBLo                                        BBBBLo                              F   ",
+    "                  L                 P   []                      L          P   []            P  F   ",
+    "   S      g       L   h          g  P   {}  h             g     L   h      P   {}  g h       P  F   ",
+    "##########################   #####################   ###################   #############   #########",
+    "##########################   #####################   ###################   #############   #########",
+)
+
 
 LEVELS: tuple[LevelDefinition, ...] = (
     LevelDefinition(
@@ -126,6 +146,12 @@ LEVELS: tuple[LevelDefinition, ...] = (
         theme="desert",
         time_limit=210,
         rows=LEVEL_4_ROWS,
+    ),
+    LevelDefinition(
+        name="Emerald Canopy",
+        theme="jungle",
+        time_limit=220,
+        rows=LEVEL_5_ROWS,
     ),
 )
 

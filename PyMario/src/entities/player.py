@@ -8,6 +8,8 @@ from typing import TYPE_CHECKING
 import pygame
 
 from config import (
+    CLIMB_REGRAB_LOCK,
+    CLIMB_SPEED,
     COYOTE_TIME,
     GRAVITY,
     INVULNERABILITY_TIME,
@@ -49,6 +51,8 @@ class PlayerInput:
     right: bool = False
     jump_pressed: bool = False
     jump_held: bool = False
+    up: bool = False
+    down: bool = False
 
 
 def _move_towards(value: float, target: float, max_delta: float) -> float:
@@ -241,6 +245,8 @@ class Player(Entity):
         self.head_bumps: list[TileHit] = []
         self.last_collision: CollisionInfo = CollisionInfo()
         self.jumped_this_frame: bool = False
+        self.climbing: bool = False
+        self.climb_lock_timer: float = 0.0
 
     @property
     def power_state(self) -> str:
@@ -341,6 +347,8 @@ class Player(Entity):
         self.anim_time += dt
         if self.invulnerable_timer > 0.0:
             self.invulnerable_timer = max(0.0, self.invulnerable_timer - dt)
+        if self.climb_lock_timer > 0.0:
+            self.climb_lock_timer = max(0.0, self.climb_lock_timer - dt)
         if not self.alive:
             return
 
@@ -373,20 +381,57 @@ class Player(Entity):
         else:
             self.jump_buffer_timer = max(0.0, self.jump_buffer_timer - dt)
 
-        self.vy = min(self.vy + GRAVITY * dt, MAX_FALL_SPEED)
-        jumped = self._try_jump()
+        # Vines: holding up/down while overlapping a climbable cell grabs the
+        # vine. While attached gravity is suspended and vertical input moves
+        # at CLIMB_SPEED; a jump press leaps off the vine.
+        on_vine = tilemap.climbable_at_rect(self.rect)
+        can_grab = self.climb_lock_timer <= 0.0
+        if on_vine and can_grab and (player_input.up or player_input.down):
+            self.climbing = True
+        elif not on_vine or (
+            self.on_ground and not (player_input.up or player_input.down)
+        ):
+            self.climbing = False
 
-        # Releasing jump early clips upward velocity for a variable jump height.
-        # Do not cut on the very frame the jump starts: a very fast tap between
-        # two simulation steps must still give a minimum hop over one tile.
-        if not player_input.jump_held and not jumped and self.vy < JUMP_CUT_VELOCITY:
-            self.vy = JUMP_CUT_VELOCITY
+        jumped = False
+        if self.climbing:
+            if player_input.up and not player_input.down:
+                self.vy = -CLIMB_SPEED
+            elif player_input.down and not player_input.up:
+                self.vy = CLIMB_SPEED
+            else:
+                self.vy = 0.0
+            if self.jump_buffer_timer > 0.0:
+                # Jump off the vine with the same launch speed as a ground jump.
+                self.climbing = False
+                self.climb_lock_timer = CLIMB_REGRAB_LOCK
+                self.vy = PLAYER_JUMP_SPEED
+                self.on_ground = False
+                self.coyote_timer = 0.0
+                self.jump_buffer_timer = 0.0
+                self.jumped_this_frame = True
+                jumped = True
+        else:
+            self.vy = min(self.vy + GRAVITY * dt, MAX_FALL_SPEED)
+            jumped = self._try_jump()
+
+            # Releasing jump early clips upward velocity for a variable jump
+            # height. Do not cut on the very frame the jump starts: a very fast
+            # tap between two simulation steps must still give a minimum hop.
+            if (
+                not player_input.jump_held
+                and not jumped
+                and self.vy < JUMP_CUT_VELOCITY
+            ):
+                self.vy = JUMP_CUT_VELOCITY
 
         self.last_collision = move_and_collide(self, tilemap, dt)
         info = self.last_collision
         self.on_ground = info.hit_bottom or settle_on_ground(self, tilemap)
         if info.hit_top:
             self.head_bumps = list(info.top_tiles)
+        if self.climbing and not tilemap.climbable_at_rect(self.rect):
+            self.climbing = False
         if self.on_ground:
             self.coyote_timer = COYOTE_TIME
             # A buffered press landing on the same frame still triggers a jump.
