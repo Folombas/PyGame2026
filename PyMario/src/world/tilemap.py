@@ -29,6 +29,11 @@ _QUESTION_GLYPH: tuple[str, ...] = (
     "00100",
 )
 
+# Tile art depends only on size and tile appearance, never on map contents.
+# Sharing it across TileMap instances avoids rebuilding surfaces on respawns
+# and level transitions.
+_TILE_SURFACE_CACHE: dict[tuple[int, str, bool, bool], pygame.Surface] = {}
+
 
 @dataclass(frozen=True)
 class BlockHit:
@@ -275,7 +280,7 @@ class TileMap:
         self.enemy_spawns: tuple[tuple[str, int, int], ...] = tuple(enemy_spawns)
         self.finish_rect: pygame.Rect | None = self._make_finish_rect(flag_cells)
         self._bumps: dict[tuple[int, int], float] = {}
-        self._tile_cache: dict[tuple[object, ...], pygame.Surface] = {}
+        self._draw_grid: list[list[pygame.Surface | None]] | None = None
 
     def _make_finish_rect(
         self, flag_cells: Sequence[tuple[int, int]]
@@ -334,6 +339,9 @@ class TileMap:
         if char not in TILE_CHARS:
             raise ValueError(f"Unsupported tile character: {char!r}")
         self._grid[ty][tx] = char
+        # Ground-top and flag-end variants depend on neighbouring cells, so
+        # invalidate the lazily rebuilt render grid rather than tracking them.
+        self._draw_grid = None
 
     def hit_block(self, tx: int, ty: int, player_is_big: bool = False) -> BlockHit | None:
         """Apply a head-bump to a block and report what happened.
@@ -389,12 +397,12 @@ class TileMap:
         self, kind: str, top: bool = False, bottom: bool = False
     ) -> pygame.Surface:
         """Get or lazily build a cached procedural tile surface."""
-        key: tuple[object, ...] = (kind, top, bottom)
-        cached = self._tile_cache.get(key)
+        size = self.tile_size
+        key = (size, kind, top, bottom)
+        cached = _TILE_SURFACE_CACHE.get(key)
         if cached is not None:
             return cached
 
-        size = self.tile_size
         if kind == "ground_top":
             surface = _build_ground_tile(size, top=True)
         elif kind == "ground":
@@ -413,7 +421,7 @@ class TileMap:
             surface = _build_flag_tile(size, top=top, bottom=bottom)
         else:  # pragma: no cover - defensive guard for programmer errors
             raise ValueError(f"Unknown tile surface kind: {kind!r}")
-        self._tile_cache[key] = surface
+        _TILE_SURFACE_CACHE[key] = surface
         return surface
 
     def _surface_for_cell(self, tx: int, ty: int) -> pygame.Surface:
@@ -442,6 +450,19 @@ class TileMap:
             return self._tile_surface("flag", top=top, bottom=bottom)
         return self._tile_surface("ground")  # unreachable for drawn cells
 
+    def _get_draw_grid(self) -> list[list[pygame.Surface | None]]:
+        """Return the cached per-cell tile surfaces, rebuilding after edits."""
+        if self._draw_grid is None:
+            grid: list[list[pygame.Surface | None]] = []
+            for ty, row in enumerate(self._grid):
+                out: list[pygame.Surface | None] = [None] * self.width
+                for tx, char in enumerate(row):
+                    if char != " ":
+                        out[tx] = self._surface_for_cell(tx, ty)
+                grid.append(out)
+            self._draw_grid = grid
+        return self._draw_grid
+
     def draw(self, surface: pygame.Surface, camera: "Camera") -> None:
         """Draw all tiles visible through *camera* with bump offsets applied."""
         size = self.tile_size
@@ -450,12 +471,15 @@ class TileMap:
         end_col = min(self.width - 1, int((camera.x + camera.viewport_width) // size))
         start_row = max(0, int(camera.y // size))
         end_row = min(self.height - 1, int((camera.y + camera.viewport_height) // size))
+        grid = self._get_draw_grid()
+        bumps = self._bumps
 
         for ty in range(start_row, end_row + 1):
+            row = grid[ty]
+            screen_y = ty * size + offset_y
             for tx in range(start_col, end_col + 1):
-                char = self.get(tx, ty)
-                if char == " ":
+                tile = row[tx]
+                if tile is None:
                     continue
-                tile = self._surface_for_cell(tx, ty)
-                bump = self._bump_offset(tx, ty)
-                surface.blit(tile, (tx * size + offset_x, ty * size + offset_y + bump))
+                bump = self._bump_offset(tx, ty) if bumps else 0
+                surface.blit(tile, (tx * size + offset_x, screen_y + bump))

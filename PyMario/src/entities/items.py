@@ -29,32 +29,29 @@ _COIN_DARK = (146, 86, 10)
 _COIN_GOLD = (255, 208, 48)
 _COIN_LIGHT = (255, 246, 180)
 _COIN_SPIN_WIDTHS: tuple[int, ...] = (20, 14, 7, 14)
+_COIN_SURFACE_SIZE: tuple[int, int] = (20, 26)
+_COIN_FRAME_CACHE: dict[int, pygame.Surface] = {}
 
 _MUSHROOM_SPRITE: pygame.Surface | None = None
 _MUSHROOM_SCALE = 2
 
 
-def _draw_coin_shape(
-    surface: pygame.Surface,
-    center_x: float,
-    center_y: float,
-    anim_time: float,
-) -> None:
-    """Draw a spinning coin centred on the given world/screen point."""
-    frame = int(anim_time * 8.0) % len(_COIN_SPIN_WIDTHS)
+def _coin_surface(frame: int) -> pygame.Surface:
+    """Build and cache one spinning-coin frame as a small sprite surface."""
+    cached = _COIN_FRAME_CACHE.get(frame)
+    if cached is not None:
+        return cached
     width = _COIN_SPIN_WIDTHS[frame]
-    rect = pygame.Rect(
-        int(round(center_x - width / 2.0)),
-        int(round(center_y - 13.0)),
-        width,
-        26,
-    )
-    pygame.draw.ellipse(surface, _COIN_DARK, rect)
+    sprite = pygame.Surface(_COIN_SURFACE_SIZE, pygame.SRCALPHA)
+    # Preserve the original rounding of the left edge around the coin centre.
+    left = _COIN_SURFACE_SIZE[0] // 2 + int(round(-width / 2.0))
+    rect = pygame.Rect(left, 0, width, _COIN_SURFACE_SIZE[1])
+    pygame.draw.ellipse(sprite, _COIN_DARK, rect)
     if width > 8:
         inner = rect.inflate(-4, -4)
-        pygame.draw.ellipse(surface, _COIN_GOLD, inner)
+        pygame.draw.ellipse(sprite, _COIN_GOLD, inner)
         pygame.draw.rect(
-            surface,
+            sprite,
             _COIN_LIGHT,
             (
                 inner.centerx - 1,
@@ -65,12 +62,34 @@ def _draw_coin_shape(
         )
     else:
         pygame.draw.line(
-            surface,
+            sprite,
             _COIN_GOLD,
             (rect.centerx, rect.top + 3),
             (rect.centerx, rect.bottom - 3),
             2,
         )
+    if pygame.display.get_surface() is not None:
+        sprite = sprite.convert_alpha()
+    _COIN_FRAME_CACHE[frame] = sprite
+    return sprite
+
+
+def _draw_coin_shape(
+    surface: pygame.Surface,
+    center_x: float,
+    center_y: float,
+    anim_time: float,
+) -> None:
+    """Blit a cached spinning coin frame centred on a screen point."""
+    frame = int(anim_time * 8.0) % len(_COIN_SPIN_WIDTHS)
+    sprite = _coin_surface(frame)
+    surface.blit(
+        sprite,
+        (
+            int(round(center_x)) - _COIN_SURFACE_SIZE[0] // 2,
+            int(round(center_y)) - _COIN_SURFACE_SIZE[1] // 2,
+        ),
+    )
 
 
 class Coin(Entity):
