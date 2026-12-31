@@ -144,6 +144,7 @@ def draw_main_menu(
     total_levels: int | None = None,
     level_name: str = "",
     theme_label: str = "",
+    progress: any = None,
 ) -> None:
     """Render the title screen with prompt, best score and control hints."""
     width, height = surface.get_size()
@@ -190,6 +191,24 @@ def draw_main_menu(
         shadow=(20, 28, 74),
         shadow_offset=(2, 2),
     )
+
+    # Daily challenge line (when progress is available)
+    if progress is not None:
+        from src.progress import current_daily_challenges, _daily_seed
+        daily_seed = getattr(progress, "daily_seed", _daily_seed())
+        challenges = current_daily_challenges(daily_seed)
+        if challenges:
+            daily_text = f"DAILY: {challenges[0]['description']}"
+            draw_text(
+                surface,
+                daily_text,
+                get_font(16, bold=False),
+                COLORS["hud_accent"],
+                (center_x, 244),
+                anchor="center",
+                shadow=(20, 28, 74),
+                shadow_offset=(1, 1),
+            )
 
     prompt_color = _pulse_color(time)
     draw_text(

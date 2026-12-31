@@ -749,6 +749,7 @@ class Game:
                 total_levels=len(LEVELS),
                 level_name=selected.name,
                 theme_label=THEME_LABELS.get(selected.theme, selected.theme),
+                progress=self.progress,
             )
             return
 
