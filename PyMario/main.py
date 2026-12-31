@@ -29,6 +29,7 @@ from config import (
     WINDOW_WIDTH,
 )
 from src.audio.sound_manager import SoundManager
+from src.audio.theme_audio import ThemeAudio
 from src.engine.camera import Camera
 from src.engine.physics import aabb_overlap
 from src.entities.base import Entity
@@ -96,6 +97,7 @@ class Game:
 
         self.clock = pygame.time.Clock()
         self.sound = SoundManager(enabled=sound_enabled)
+        self.theme_audio = ThemeAudio(enabled=sound_enabled)
         self.hud = HUD()
         self.running = True
         self.accumulator = 0.0
@@ -237,6 +239,7 @@ class Game:
         spawn_bottom = (spawn_ty + 1) * tile_size
         spawn_y = spawn_bottom - PLAYER_SMALL_SIZE[1]
         self.player = Player(spawn_x, spawn_y, invulnerable=invulnerable)
+        self.theme_audio.play_theme(self.level.theme)
 
         self.coins_entities = [
             Coin.from_tile(tx, ty, tile_size) for tx, ty in tilemap.coin_positions
