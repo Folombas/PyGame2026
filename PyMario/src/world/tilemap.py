@@ -539,6 +539,45 @@ class TileMap:
                     return True
         return False
 
+    def climbable_bounds_at_rect(
+        self, rect: pygame.Rect
+    ) -> tuple[int, int] | None:
+        """Return pixel ``(top, bottom)`` of the vine run *rect* overlaps.
+
+        Only the contiguous vertical run of climbable cells containing an
+        overlapped cell is considered, so stacked or bridged vines do not
+        silently merge across gaps. Returns ``None`` when *rect* is not on a
+        vine.
+        """
+        size = self.tile_size
+        start_tx = max(0, int(rect.left // size))
+        end_tx = min(self.width - 1, int((rect.right - 1) // size))
+        start_ty = max(0, int(rect.top // size))
+        end_ty = min(self.height - 1, int((rect.bottom - 1) // size))
+        if start_tx > end_tx or start_ty > end_ty:
+            return None
+        rows = {
+            ty
+            for ty in range(self.height)
+            if any(
+                self.is_climbable(tx, ty)
+                for tx in range(start_tx, end_tx + 1)
+            )
+        }
+        anchor: int | None = None
+        for ty in range(start_ty, end_ty + 1):
+            if ty in rows:
+                anchor = ty
+                break
+        if anchor is None:
+            return None
+        top = bottom = anchor
+        while top - 1 in rows:
+            top -= 1
+        while bottom + 1 in rows:
+            bottom += 1
+        return top * size, (bottom + 1) * size
+
     def set_tile(self, tx: int, ty: int, char: str) -> None:
         """Replace a tile character in-place (used for block state changes)."""
         if not (0 <= tx < self.width and 0 <= ty < self.height):

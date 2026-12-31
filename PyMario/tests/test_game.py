@@ -777,6 +777,42 @@ class GameTests(unittest.TestCase):
         self.release(pygame.K_SPACE)
         self.release(pygame.K_UP)
 
+    def test_vine_jump_off_uses_full_jump_speed_and_plays_jump_sound(self) -> None:
+        game = self.start()
+        jungle_index = next(
+            index for index, level in enumerate(LEVELS) if level.theme == "jungle"
+        )
+        game._load_level(jungle_index)
+        game._change_state(GameState.PLAYING)
+        assert game.tilemap is not None and game.player is not None
+        game.enemies = []
+        game.coins_entities = []
+        tilemap = game.tilemap
+        left_col = min(x for x, _ in tilemap.climbable_positions)
+        middle_row = 10
+        player = game.player
+        player.x = left_col * TILE_SIZE + (TILE_SIZE - player.width) / 2.0
+        player.y = float(middle_row * TILE_SIZE)
+        player.vx = 0.0
+        player.vy = 0.0
+        player.on_ground = False
+        player.climbing = False
+        self.press(pygame.K_UP)
+        game.update(1 / 60)
+        self.assertTrue(player.climbing)
+        with mock.patch.object(
+            game.sound, "play", wraps=game.sound.play
+        ) as play:
+            self.press(pygame.K_SPACE)
+            game.update(1 / 60)
+        self.assertFalse(player.climbing)
+        self.assertTrue(player.jumped_this_frame)
+        self.assertEqual(player.vy, PLAYER_JUMP_SPEED)
+        self.assertGreater(player.climb_lock_timer, 0.0)
+        play.assert_any_call("jump")
+        self.release(pygame.K_SPACE)
+        self.release(pygame.K_UP)
+
     def test_level_progression_and_victory(self) -> None:
         game = self.start()
         game.score = 500

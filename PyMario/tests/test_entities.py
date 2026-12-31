@@ -387,6 +387,111 @@ class PlayerTests(unittest.TestCase):
         self.assertFalse(player.climbing)
         self.assertGreater(player.vy, 0.0)
 
+    def test_vine_climb_clamps_at_top_and_hangs_under_ceiling(self) -> None:
+        rows = (
+            "    #     ",
+            "    L     ",
+            "    L     ",
+            "    L     ",
+            "    L     ",
+            "    L     ",
+            "S   L     ",
+            "##########",
+        )
+        tilemap = TileMap(rows)
+        vine_x = 4 * TILE_SIZE + (TILE_SIZE - PLAYER_SMALL_SIZE[0]) / 2.0
+        player = Player(vine_x, 3 * TILE_SIZE)
+        player.on_ground = False
+        for _ in range(90):
+            player.update(1.0 / 60.0, PlayerInput(up=True), tilemap)
+        top_of_vine = 1 * TILE_SIZE
+        self.assertTrue(player.climbing)
+        self.assertAlmostEqual(player.y, top_of_vine)
+        self.assertEqual(player.vy, 0.0)
+        self.assertFalse(player.head_bumps)
+        # Climbing back down still works after being stopped at the top.
+        for _ in range(30):
+            player.update(1.0 / 60.0, PlayerInput(down=True), tilemap)
+        self.assertTrue(player.climbing)
+        self.assertGreater(player.y, top_of_vine)
+
+    def test_vine_climb_clamps_at_hanging_bottom_and_can_jump_off(self) -> None:
+        rows = (
+            "          ",
+            "    L     ",
+            "    L     ",
+            "    L     ",
+            "    L     ",
+            "S         ",
+            "          ",
+            "##########",
+        )
+        tilemap = TileMap(rows)
+        vine_x = 4 * TILE_SIZE + (TILE_SIZE - PLAYER_SMALL_SIZE[0]) / 2.0
+        player = Player(vine_x, 2 * TILE_SIZE)
+        player.on_ground = False
+        for _ in range(90):
+            player.update(1.0 / 60.0, PlayerInput(down=True), tilemap)
+        bottom_of_vine = 5 * TILE_SIZE
+        self.assertTrue(player.climbing)
+        self.assertAlmostEqual(player.bottom, float(bottom_of_vine))
+        self.assertEqual(player.vy, 0.0)
+        player.update(
+            1.0 / 60.0,
+            PlayerInput(down=True, jump_pressed=True, jump_held=True),
+            tilemap,
+        )
+        self.assertFalse(player.climbing)
+        self.assertEqual(player.vy, PLAYER_JUMP_SPEED)
+        self.assertTrue(player.jumped_this_frame)
+        self.assertGreater(player.climb_lock_timer, 0.0)
+
+    def test_vine_regrab_lock_and_horizontal_input_while_climbing(self) -> None:
+        rows = (
+            "S         ",
+            "    L     ",
+            "    L     ",
+            "    L     ",
+            "    L     ",
+            "    L     ",
+            "    L     ",
+            "##########",
+        )
+        tilemap = TileMap(rows)
+        vine_x = 4 * TILE_SIZE + (TILE_SIZE - PLAYER_SMALL_SIZE[0]) / 2.0
+        player = Player(vine_x, 3 * TILE_SIZE)
+        player.on_ground = False
+        player.update(1.0 / 60.0, PlayerInput(up=True), tilemap)
+        self.assertTrue(player.climbing)
+        start_x = player.x
+        # Horizontal input cannot drag the player sideways off the vine.
+        for _ in range(20):
+            player.update(1.0 / 60.0, PlayerInput(up=True, right=True), tilemap)
+        self.assertTrue(player.climbing)
+        self.assertEqual(player.vx, 0.0)
+        self.assertAlmostEqual(player.x, start_x)
+
+        # Jumping off starts a re-grab lock even while UP stays held.
+        player.update(
+            1.0 / 60.0,
+            PlayerInput(up=True, jump_pressed=True, jump_held=True),
+            tilemap,
+        )
+        self.assertFalse(player.climbing)
+        lock_after_jump = player.climb_lock_timer
+        self.assertAlmostEqual(lock_after_jump, 0.25)
+        player.update(1.0 / 60.0, PlayerInput(up=True), tilemap)
+        self.assertFalse(player.climbing)
+        self.assertLess(player.climb_lock_timer, lock_after_jump)
+
+        # Once the lock expires, holding UP grabs the vine again.
+        player.y = 3 * TILE_SIZE
+        player.vy = 0.0
+        player.climb_lock_timer = 0.001
+        player.update(1.0 / 60.0, PlayerInput(up=True), tilemap)
+        self.assertTrue(player.climbing)
+        self.assertEqual(player.climb_lock_timer, 0.0)
+
 
 class EnemyTests(unittest.TestCase):
     """Enemy factories, patrols, hopping and stomp removal."""

@@ -395,12 +395,27 @@ class Player(Entity):
 
         jumped = False
         if self.climbing:
+            bounds = tilemap.climbable_bounds_at_rect(self.rect)
+            if bounds is not None:
+                # Keep the body inside the vine segment so holding up/down at
+                # either end hangs safely instead of drifting past the tip.
+                min_y = float(bounds[0])
+                max_y = max(min_y, float(bounds[1] - self.height))
+                if self.y < min_y:
+                    self.y = min_y
+                elif self.y > max_y:
+                    self.y = max_y
             if player_input.up and not player_input.down:
                 self.vy = -CLIMB_SPEED
             elif player_input.down and not player_input.up:
                 self.vy = CLIMB_SPEED
             else:
                 self.vy = 0.0
+            if bounds is not None:
+                if self.vy < 0.0 and self.y + self.vy * dt <= min_y:
+                    self.vy = 0.0 if self.y <= min_y else (min_y - self.y) / dt
+                elif self.vy > 0.0 and self.y + self.vy * dt >= max_y:
+                    self.vy = 0.0 if self.y >= max_y else (max_y - self.y) / dt
             if self.jump_buffer_timer > 0.0:
                 # Jump off the vine with the same launch speed as a ground jump.
                 self.climbing = False
@@ -411,6 +426,10 @@ class Player(Entity):
                 self.jump_buffer_timer = 0.0
                 self.jumped_this_frame = True
                 jumped = True
+            else:
+                # Horizontal input does not drag the hero off the vine while
+                # attached; use the jump button to leap away instead.
+                self.vx = 0.0
         else:
             self.vy = min(self.vy + GRAVITY * dt, MAX_FALL_SPEED)
             jumped = self._try_jump()

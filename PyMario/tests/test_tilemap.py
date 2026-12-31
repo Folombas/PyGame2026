@@ -226,8 +226,17 @@ class TileMapTests(unittest.TestCase):
             3 * TILE_SIZE + 6, 1 * TILE_SIZE, 24, 32
         )
         self.assertTrue(tilemap.climbable_at_rect(vine_rect))
+        self.assertEqual(
+            tilemap.climbable_bounds_at_rect(vine_rect),
+            (TILE_SIZE, 2 * TILE_SIZE),
+        )
         self.assertFalse(
             tilemap.climbable_at_rect(
+                pygame.Rect(0, 0, TILE_SIZE, TILE_SIZE)
+            )
+        )
+        self.assertIsNone(
+            tilemap.climbable_bounds_at_rect(
                 pygame.Rect(0, 0, TILE_SIZE, TILE_SIZE)
             )
         )
