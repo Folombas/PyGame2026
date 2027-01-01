@@ -39,7 +39,7 @@ suite or enforce code generation.
   - `blood check` -> `ok: check`
   - `blood test` -> `2 passed, 0 failed`
   - `blood run -- state.example.json` -> `PyMario contract OK` text summary
-    (`levels=5 themes=5 markers=15 tests=193 head=511862610107e044453ce53b53eaf5768e5de5c5`)
+    (`levels=5 themes=5 markers=15 tests=202 head=511862610107e044453ce53b53eaf5768e5de5c5`)
 - `blood build --emit exe` also worked on a throwaway probe outside the repo;
   PyMario does not commit build artifacts (`tools/blood/.gitignore` ignores
   `out/` and `*.out`).
