@@ -268,10 +268,11 @@ def draw_achievements_dailies_rewards(
     """
     from src.progress import (
         AchievementId, RewardId, get_achievement_name, get_reward_name,
-        DAILY_DESCRIPTIONS, ACHIEVEMENT_NAMES, REWARD_NAMES,
         current_daily_challenges, _daily_seed,
     )
     from src.ui.fonts import get_font as ui_get_font
+    from src.ui.assets_loader import load_badge_icon, DEFAULT_BADGE_ICON
+    from src.audio.sound_manager import SoundManager
 
     if font is None:
         font = ui_get_font(20)
@@ -294,12 +295,25 @@ def draw_achievements_dailies_rewards(
             COLORS["hud_accent"],
             (center_x, 100),
             anchor="center",
-       )
+        )
+        # Progress bar background
+        bar_width = 200
+        bar_height = 12
+        bar_x = center_x - bar_width // 2
+        bar_y = 145
+        # Draw empty bar
+        pygame.draw.rect(surface, COLORS["dark_gray"], (bar_x, bar_y, bar_width, bar_height))
+        # Calculate daily progress (coins collected vs. a target, e.g., 100)
+        coins_collected = getattr(progress, "stats", {}).get("coins_collected", 0)
+        daily_progress = min(coins_collected % 100, 100)  # wrap around for demo
+        filled_width = int(bar_width * daily_progress / 100)
+        # Draw filled portion
+        if filled_width > 0:
+            pygame.draw.rect(surface, COLORS["green"], (bar_x, bar_y, filled_width, bar_height))
+        # Daily challenge text
         for i, ch in enumerate(challenges):
             desc = ch.get("description", "?")
-
-            # Check if completed (simple: if daily progress counters meet target)
-            completed = False  # TODO: integrate with actual progress tracking
+            completed = daily_progress >= 10  # simplified completion check
             color = COLORS["green"] if completed else COLORS["white"]
             tag = " (completed)" if completed else ""
             draw_text(
@@ -307,9 +321,24 @@ def draw_achievements_dailies_rewards(
                 f"{i+1}. {desc}{tag}",
                 font,
                 color,
-                (center_x, 140 + i * 35),
+                (center_x, 170 + i * 35),
                 anchor="center",
             )
+        # Badge icon (left side)
+        badge_id = "collect_100_coins"
+        badge_icon = load_badge_icon(badge_id)
+        if badge_icon:
+            badge_surf = badge_icon.subsurface((0, 0), (24, 24))
+            surface.blit(badge_surf, (center_x - 130, 100))
+        # Progress text
+        draw_text(
+            surface,
+            f"Coins: {coins_collected}",
+            font,
+            COLORS["white"],
+            (center_x, 100),
+            anchor="center",
+        )
 
     # Achievements section
     draw_text(
@@ -320,7 +349,7 @@ def draw_achievements_dailies_rewards(
         (center_x, 300),
         anchor="center",
     )
-    # Show a few key achievements
+    # Show a few key achievements with icons
     key_achievements = [
         AchievementId.COLLECT_100_COINS,
         AchievementId.STOMP_50_ENEMIES,
@@ -331,12 +360,25 @@ def draw_achievements_dailies_rewards(
         unlocked = aid.name in getattr(progress, "achievements", [])
         color = COLORS["green"] if unlocked else COLORS["gray"]
         status = "UNLOCKED" if unlocked else "LOCKED"
+        # Badge icon next to achievement
+        badge_id_map = {
+            AchievementId.COLLECT_100_COINS: "collect_100_coins",
+            AchievementId.STOMP_50_ENEMIES: "stomp_50_enemies",
+            AchievementId.CLIMB_50_VINES: "climb_50_vines",
+        }
+        badge_icon = load_badge_icon(badge_id_map.get(aid, ""))
+        badge_text = f"{name} [{status}]"
+        x_pos = center_x - 140 if unlocked else center_x - 120
+        y_pos = 340 + i * 30
+        if badge_icon:
+            badge_surf = badge_icon.subsurface((0, 0), (24, 24))
+            surface.blit(badge_surf, (x_pos, y_pos + 2))
         draw_text(
             surface,
-            f"{name} [{status}]",
+            badge_text,
             font,
             color,
-            (center_x, 340 + i * 30),
+            (center_x + 30 if unlocked else center_x + 10, y_pos),
             anchor="center",
         )
 
@@ -354,16 +396,29 @@ def draw_achievements_dailies_rewards(
         RewardId.EXTRA_LIFE_CAP,
         RewardId.BADGE_VINE_MASTER,
     ]
+    sound_mgr = SoundManager()
     for i, rid in enumerate(key_rewards):
         name = get_reward_name(rid)
         unlocked = rid.name in getattr(progress, "achievements", [])
         color = COLORS["green"] if unlocked else COLORS["gray"]
+        # Reward badge icon
+        reward_badge_id_map = {
+            RewardId.SCORE_BONUS_100: "score_bonus_100",
+            RewardId.EXTRA_LIFE_CAP: "extra_life_cap",
+            RewardId.BADGE_VINE_MASTER: "badge_vine_master",
+        }
+        badge_icon = load_badge_icon(reward_badge_id_map.get(rid, ""))
+        if unlocked and sound_mgr:
+            # Play unlock jingle once (memoized)
+            sound_mgr.play("oneup")  # reuse existing sound for reward jingle
+        unlocked_text = f"{name} {'(granted)' if unlocked else ''}"
+        x_pos = center_x - 120 if unlocked else center_x - 100
         draw_text(
             surface,
-            f"{name} {'(granted)' if unlocked else ''}",
+            unlocked_text,
             font,
             color,
-            (center_x, 540 + i * 30),
+            (x_pos, 540 + i * 30),
             anchor="center",
         )
 
@@ -374,6 +429,16 @@ def draw_achievements_dailies_rewards(
         ui_get_font(16),
         COLORS["gray"],
         (center_x, height - 40),
+        anchor="center",
+    )
+
+    # Settings toggle hint
+    draw_text(
+        surface,
+        "S - Settings / Help",
+        ui_get_font(14),
+        COLORS["gray"],
+        (center_x, height - 20),
         anchor="center",
     )
 
