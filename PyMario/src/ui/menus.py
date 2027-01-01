@@ -210,6 +210,17 @@ def draw_main_menu(
                 shadow_offset=(1, 1),
             )
 
+    draw_text(
+        surface,
+        f"{total_levels} WORLDS  -  COLLECT COINS  -  STOMP ENEMIES",
+        get_font(17, bold=True),
+        (234, 242, 255),
+        (center_x, 502),
+        anchor="center",
+        shadow=(20, 28, 74),
+        shadow_offset=(2, 2),
+    )
+
     prompt_color = _pulse_color(time)
     draw_text(
         surface,
@@ -217,9 +228,153 @@ def draw_main_menu(
         get_font(33, bold=True),
         prompt_color,
         (center_x, 258),
+    )
+    draw_text(
+        surface,
+        "CLIMB VINE:  W/S or UP/DOWN",
+        get_font(15, bold=True),
+        COLORS["white"],
+        (center_x, 270),
         anchor="center",
-        shadow=(28, 20, 56),
-        shadow_offset=(3, 3),
+    )
+    draw_text(
+        surface,
+        "JUMP OFF:  SPACE",
+        get_font(15, bold=True),
+        COLORS["white"],
+        (center_x, 282),
+        anchor="center",
+    )
+    draw_text(
+        surface,
+        "A / D  or  LEFT / RIGHT  -  SELECT WORLD",
+        get_font(15, bold=True),
+        COLORS["white"],
+        (center_x, 294),
+        anchor="center",
+    )
+
+
+def draw_achievements_dailies_rewards(
+    surface: pygame.Surface,
+    progress: any,
+    font: any = None,
+) -> None:
+    """Render an overlay showing daily challenges, achievements, and rewards.
+
+    Controls:
+      ESCAPE / ENTER - back to main menu
+      (TAB not bound here - can be added to main game loop)
+    """
+    from src.progress import (
+        AchievementId, RewardId, get_achievement_name, get_reward_name,
+        DAILY_DESCRIPTIONS, ACHIEVEMENT_NAMES, REWARD_NAMES,
+        current_daily_challenges, _daily_seed,
+    )
+    from src.ui.fonts import get_font as ui_get_font
+
+    if font is None:
+        font = ui_get_font(20)
+
+    width, height = surface.get_size()
+    center_x = width // 2
+    center_y = height // 2
+
+    # Title
+    _title(surface, "ACHIEVEMENTS & DAILIES", (center_x, 40), 56, COLORS["yellow"])
+
+    # Daily challenges section
+    daily_seed = getattr(progress, "daily_seed", _daily_seed())
+    challenges = current_daily_challenges(daily_seed)
+    if challenges:
+        draw_text(
+            surface,
+            "DAILY CHALLENGE",
+            font,
+            COLORS["hud_accent"],
+            (center_x, 100),
+            anchor="center",
+       )
+        for i, ch in enumerate(challenges):
+            desc = ch.get("description", "?")
+
+            # Check if completed (simple: if daily progress counters meet target)
+            completed = False  # TODO: integrate with actual progress tracking
+            color = COLORS["green"] if completed else COLORS["white"]
+            tag = " (completed)" if completed else ""
+            draw_text(
+                surface,
+                f"{i+1}. {desc}{tag}",
+                font,
+                color,
+                (center_x, 140 + i * 35),
+                anchor="center",
+            )
+
+    # Achievements section
+    draw_text(
+        surface,
+        "ACHIEVEMENTS",
+        font,
+        COLORS["hud_accent"],
+        (center_x, 300),
+        anchor="center",
+    )
+    # Show a few key achievements
+    key_achievements = [
+        AchievementId.COLLECT_100_COINS,
+        AchievementId.STOMP_50_ENEMIES,
+        AchievementId.CLIMB_50_VINES,
+    ]
+    for i, aid in enumerate(key_achievements):
+        name = get_achievement_name(aid)
+        unlocked = aid.name in getattr(progress, "achievements", [])
+        color = COLORS["green"] if unlocked else COLORS["gray"]
+        status = "UNLOCKED" if unlocked else "LOCKED"
+        draw_text(
+            surface,
+            f"{name} [{status}]",
+            font,
+            color,
+            (center_x, 340 + i * 30),
+            anchor="center",
+        )
+
+    # Rewards section
+    draw_text(
+        surface,
+        "REWARDS",
+        font,
+        COLORS["hud_accent"],
+        (center_x, 500),
+        anchor="center",
+    )
+    key_rewards = [
+        RewardId.SCORE_BONUS_100,
+        RewardId.EXTRA_LIFE_CAP,
+        RewardId.BADGE_VINE_MASTER,
+    ]
+    for i, rid in enumerate(key_rewards):
+        name = get_reward_name(rid)
+        unlocked = rid.name in getattr(progress, "achievements", [])
+        color = COLORS["green"] if unlocked else COLORS["gray"]
+        draw_text(
+            surface,
+            f"{name} {'(granted)' if unlocked else ''}",
+            font,
+            color,
+            (center_x, 540 + i * 30),
+            anchor="center",
+        )
+
+    # Instructions
+    draw_text(
+        surface,
+        "ESC - back to menu",
+        ui_get_font(16),
+        COLORS["gray"],
+        (center_x, height - 40),
+        anchor="center",
     )
 
     panel_rect = pygame.Rect(center_x - 330, 282, 660, 200)
