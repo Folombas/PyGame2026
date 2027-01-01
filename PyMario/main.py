@@ -30,7 +30,8 @@ from config import (
 )
 from src.audio.sound_manager import SoundManager
 from src.audio.theme_audio import ThemeAudio
-from src.progress import ProgressState, on_coin_collected, on_enemy_stomped, on_player_damaged, on_vine_climb, on_level_completed, on_level_start
+from src.progress import ProgressState
+from src.progress_bridge import bridge
 from src.engine.camera import Camera
 from src.engine.physics import aabb_overlap
 from src.entities.base import Entity
@@ -101,6 +102,7 @@ class Game:
         self.theme_audio = ThemeAudio(enabled=sound_enabled)
         self.hud = HUD()
         self.progress = ProgressState()
+        bridge.bind(self.progress)
         self.running = True
         self.accumulator = 0.0
 
@@ -242,7 +244,7 @@ class Game:
         spawn_y = spawn_bottom - PLAYER_SMALL_SIZE[1]
         self.player = Player(spawn_x, spawn_y, invulnerable=invulnerable)
         self.theme_audio.play_theme(self.level.theme)
-        self.progress = on_level_start(self.progress)
+        self.progress = bridge.level_started(self.progress)
 
         self.coins_entities = [
             Coin.from_tile(tx, ty, tile_size) for tx, ty in tilemap.coin_positions
@@ -316,7 +318,7 @@ class Game:
         """Award the clear/time bonus and move to the summary or victory."""
         if self.state is not GameState.PLAYING:
             return
-        self.progress = on_level_completed(self.progress, self.level_session.index, self.level.theme)
+        self.progress = bridge.level_completed(self.progress, self.level_session.index, self.level.theme)
         completion_score = self.level_session.award_completion_bonus()
         self.session.add_score(completion_score)
         self._sync_high_score(persist=True)
@@ -427,7 +429,7 @@ class Game:
     def add_coin(self, score_value: int = COIN_SCORE) -> None:
         """Register a collected coin, add score and grant extra lives."""
         if self.session.add_coin(score_value):
-            self.progress = on_coin_collected(self.progress, count=1)
+            self.progress = bridge.coin_collected(self.progress, count=1)
             self.sound.play("oneup")
 
     def _apply_block_hit(self, hit: BlockHit, tilemap: TileMap) -> None:
@@ -546,7 +548,7 @@ class Game:
             if descending and from_above and enemy.stomp():
                 self.score += STOMP_SCORE
                 self.sound.play("stomp")
-                self.progress = on_enemy_stomped(self.progress)
+                self.progress = bridge.enemy_stomped(self.progress)
                 stomped_any = True
                 continue
 
@@ -556,7 +558,7 @@ class Game:
             if player.invulnerable_timer > 0.0:
                 continue
             outcome = player.take_damage()
-            self.progress = on_player_damaged(self.progress)
+            self.progress = bridge.player_damaged(self.progress)
             if outcome == "shrink":
                 self.sound.play("shrink")
                 # One damaging contact per frame: the granted invulnerability
@@ -587,7 +589,7 @@ class Game:
             # also prevents stacked cactus cells from calling take_damage()
             # repeatedly during the same simulation step.
             outcome = player.take_damage()
-            self.progress = on_player_damaged(self.progress)
+            self.progress = bridge.player_damaged(self.progress)
             if outcome == "shrink":
                 self.sound.play("shrink")
             elif outcome == "dead":
