@@ -27,7 +27,7 @@
     "}",
     "~"
   ],
-  "tests": 193,
+  "tests": 202,
   "head": "511862610107e044453ce53b53eaf5768e5de5c5",
   "dirty": false,
   "perf_note": "headless SDL dummy, 960x540, 193 tests, progress layer",

@@ -1,0 +1,54 @@
+{
+  "generated_at": "2027-01-01T03:45:52.299073",
+  "icons": [
+    {
+      "id": "collect_100_coins",
+      "prompt": "golden coin with sparkling stars, 2D platformer style, isolated on transparent background",
+      "size": 64,
+      "path": "/home/sasha/projects/Python/PyGame2026/PyMario/tools/assets/generated/collect_100_coins.png",
+      "generated": true
+    },
+    {
+      "id": "stomp_50_enemies",
+      "prompt": "maritime stomp gesture with dust effect, cartoon style, transparent bg",
+      "size": 64,
+      "path": "/home/sasha/projects/Python/PyGame2026/PyMario/tools/assets/generated/stomp_50_enemies.png",
+      "generated": true
+    },
+    {
+      "id": "climb_50_vines",
+      "prompt": "green vine with leaf clusters, climbing texture, 2D game asset, transparent bg",
+      "size": 64,
+      "path": "/home/sasha/projects/Python/PyGame2026/PyMario/tools/assets/generated/climb_50_vines.png",
+      "generated": true
+    },
+    {
+      "id": "score_bonus_100",
+      "prompt": "golden star with number 100, celebratory effect, 2D UI icon, transparent bg",
+      "size": 64,
+      "path": "/home/sasha/projects/Python/PyGame2026/PyMario/tools/assets/generated/score_bonus_100.png",
+      "generated": true
+    },
+    {
+      "id": "extra_life_cap",
+      "prompt": "extra life mushroom with extra life text, retro platformer style, transparent bg",
+      "size": 64,
+      "path": "/home/sasha/projects/Python/PyGame2026/PyMario/tools/assets/generated/extra_life_cap.png",
+      "generated": true
+    },
+    {
+      "id": "badge_vine_master",
+      "prompt": "golden vine wreath emblem, laurel style, game badge, transparent bg",
+      "size": 128,
+      "path": "/home/sasha/projects/Python/PyGame2026/PyMario/tools/assets/generated/badge_vine_master.png",
+      "generated": true
+    },
+    {
+      "id": "daily_challenge",
+      "prompt": "sun and moon cycle motif, daily challenge badge, minimalist game UI, transparent bg",
+      "size": 128,
+      "path": "/home/sasha/projects/Python/PyGame2026/PyMario/tools/assets/generated/daily_challenge.png",
+      "generated": true
+    }
+  ]
+}
