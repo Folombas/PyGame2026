@@ -28,8 +28,8 @@
     "~"
   ],
   "tests": 202,
-  "head": "511862610107e044453ce53b53eaf5768e5de5c5",
+  "head": "3f60fc1c374f42521f618a13c6f64297199dd236",
   "dirty": false,
-  "perf_note": "headless SDL dummy, 960x540, 193 tests, progress layer",
+  "perf_note": "headless SDL dummy, 960x540, 202 tests, juice/overlay/assets",
   "blood_required": false
 }

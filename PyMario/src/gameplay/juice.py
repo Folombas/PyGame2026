@@ -330,7 +330,7 @@ class TimerDisplay:
         surface.blit(surf, rect)
 
 
-_ timer: Optional[TimerDisplay] = None
+_timer: Optional[TimerDisplay] = None
 
 
 def juice_timer_start(duration: float = 0.0, label: str = "PAR") -> None:

@@ -20,7 +20,6 @@ from pathlib import Path
 
 import pygame
 
-from src.config import ASSETS_DIR
 
 # -------------------------------------------------------------------
 # Paths
@@ -29,7 +28,7 @@ from src.config import ASSETS_DIR
 _GENERATED_ICONS_DIR = Path(__file__).resolve().parent.parent / "tools" / "assets" / "generated"
 
 # User-/project-override icons directory (e.g. for custom replacements)
-_PROJECT_ICONS_DIR = Path(ASSETS_DIR) / "progress" / "icons" if ASSETS_DIR else Path()
+_PROJECT_ICONS_DIR = Path("/home/sasha/projects/Python/PyGame2026/PyMario/assets/progress/icons")
 
 # In-memory cache: id -> pygame.Surface
 _ICON_CACHE: dict[str, pygame.Surface] = {}
@@ -47,6 +46,7 @@ _BADGE_COLOURS: dict[str, tuple[int, int, int]] = {
     "extra_life_cap": (255, 100, 50),     # red mushroom
     "badge_vine_master": (255, 215, 0),   # gold vine wreath
     "daily_challenge": (255, 255, 100),   # sun-moon yellow
+}
 
 
 def _procedural_icon(id_string: str, size: int = 32) -> pygame.Surface:
