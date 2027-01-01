@@ -129,7 +129,7 @@ python3 -m py_compile $(find . -name '*.py' -not -path '*/__pycache__/*')
 3. `54d3e89` `perf(world): bound background caches and trim parallax blits and firefly allocations`
 4. `700d2ab` `fix(ui): keep selected world across restarts and polish menu controls`
 5. `20340f6` `feat(tooling): add optional Blood handoff contract and local check wrapper`
-6. `7e2a8db` `test(gameplay): add regressions for all themes, selection flow and optional Blood contracts`
+6. `511862610107e044453ce53b53eaf5768e5de5c5` `test(gameplay): add regressions for all themes, selection flow and optional Blood contracts`
 7. Финальный docs-коммит этой сессии — `HEAD` (этот файл и синхронизация
    `README.md`, `AI_CONTEXT.md`, `AGENTS.md`, `DEVLOG.md`, `CREDITS.md`,
    `docs/TOOLING.md`, `tools/blood/state.example.json`).

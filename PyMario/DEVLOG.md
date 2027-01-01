@@ -268,7 +268,7 @@
   запуск каждого мира, отрисовка всех фонов headless, согласованность
   Blood-контракта/доки/скрипта, отсутствие ссылок runtime на Blood), а также
   регрессии лиан, кактусов, врагов, кэшей фонов, UI-текстов и выбранного мира.
-- Коммит: `7e2a8db test(gameplay): add regressions for all themes, selection flow and optional Blood contracts`.
+- Коммит: `511862610107e044453ce53b53eaf5768e5de5c5 test(gameplay): add regressions for all themes, selection flow and optional Blood contracts`.
 - Итог: **140 тестов** на `unittest`, ~1.3 с headless; `py_compile` всех
   `.py`-файлов — без ошибок.
 - Headless-замер (960×540, dummy video/audio, 400 кадров, среднее на кадр):

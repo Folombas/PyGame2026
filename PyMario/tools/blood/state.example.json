@@ -1,10 +1,35 @@
 {
   "level_count": 5,
-  "themes": ["day", "sunset", "night", "desert", "jungle"],
-  "markers": ["#", "S", "F", "~", "B", "?", "M", "U", "P", "[", "]", "{", "}", "C", "L"],
-  "tests": 140,
-  "head": "7e2a8db",
+  "themes": [
+    "day",
+    "sunset",
+    "night",
+    "desert",
+    "jungle"
+  ],
+  "markers": [
+    "#",
+    "?",
+    "B",
+    "C",
+    "F",
+    "L",
+    "M",
+    "P",
+    "S",
+    "U",
+    "[",
+    "]",
+    "g",
+    "h",
+    "o",
+    "{",
+    "}",
+    "~"
+  ],
+  "tests": 193,
+  "head": "511862610107e044453ce53b53eaf5768e5de5c5",
   "dirty": false,
-  "perf_note": "headless SDL dummy, 960x540",
+  "perf_note": "headless SDL dummy, 960x540, 193 tests, progress layer",
   "blood_required": false
 }

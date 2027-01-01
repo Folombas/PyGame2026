@@ -39,7 +39,7 @@ suite or enforce code generation.
   - `blood check` -> `ok: check`
   - `blood test` -> `2 passed, 0 failed`
   - `blood run -- state.example.json` -> `PyMario contract OK` text summary
-    (`levels=5 themes=5 markers=15 tests=140 head=7e2a8db`)
+    (`levels=5 themes=5 markers=15 tests=193 head=511862610107e044453ce53b53eaf5768e5de5c5`)
 - `blood build --emit exe` also worked on a throwaway probe outside the repo;
   PyMario does not commit build artifacts (`tools/blood/.gitignore` ignores
   `out/` and `*.out`).
@@ -74,7 +74,7 @@ the repository.
 
 - The Blood contract only validates a JSON summary object; it cannot inspect
   Python code or run the game.
-- `state.example.json` is a snapshot example (`tests: 140`, `head: 7e2a8db`);
+- `state.example.json` is a snapshot example (`tests: 193`, `head: 511862610107e044453ce53b53eaf5768e5de5c5`);
   update `tests`/`head` when regenerating it if you want the printed summary to
   reflect a newer session.
 - Blood syntax is pre-alpha; if a future CLI rejects these files, leave

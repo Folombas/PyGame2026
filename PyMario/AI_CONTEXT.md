@@ -341,7 +341,7 @@ PyMario/
    `scripts/check.sh`, `docs/TOOLING.md`; Blood dev-only, при отсутствии CLI
    шаг пропускается. Проверено установленным `blood 0.0.26`: `check` ok,
    `test` 2 passed, `run` печатает сводку.
-6. `7e2a8db` `test(gameplay): add regressions for all themes, selection flow and optional Blood contracts`
+6. `511862610107e044453ce53b53eaf5768e5de5c5` `test(gameplay): add regressions for all themes, selection flow and optional Blood contracts`
    — новый `tests/test_regressions.py` (5 тестов) и обновлён docstring
    `test_levels.py`.
 7. Финальный docs-коммит сессии — `HEAD`: `AI_HANDOFF.md` и синхронизация
@@ -350,7 +350,7 @@ PyMario/
 
 ## 7. Проверка и результаты
 
-- `cd PyMario && python3 -m unittest discover -s tests` — **Ran 140 tests, OK**
+- `cd PyMario && python3 -m unittest discover -s tests` — **Ran 193 tests, OK**
   (~1.3 с, headless, `pygame-ce 2.5.8`, Python 3.12.3).
 - `python3 -m py_compile` всех `.py`-файлов — без ошибок.
 - `./scripts/check.sh` — unittest OK; Blood установлен (`0.0.26`), `blood check`
